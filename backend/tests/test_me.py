@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import _apply_pragmas, get_session
 from app.main import create_app
-from app.models import Base, DailyLog, IngestToken, User
+from app.models import Base, DailyLog, IngestEvent, IngestToken, User
 
 USER_A = "stibbz"
 USER_B = "partner"
@@ -261,6 +261,31 @@ def test_a_recent_push_clears_the_stale_flag(client, sync_session):
     assert status["stale"] is False
     assert status["hours_since_success"] < 1
     assert len(status["recent_events"]) == 1
+
+
+def test_a_push_that_went_quiet_reads_as_stale_again(client, sync_session):
+    """Phase 10's check, without waiting two days for it.
+
+    The window is what the banner keys on, and the failure it exists to catch is
+    a phone that pushed happily for months and then stopped -- a revoked token, a
+    Shortcut someone deleted. `last_success_at` staying populated is exactly why
+    a "have we ever had data" test would not catch it.
+    """
+    me = client.get("/api/me", headers=as_user(USER_A)).json()
+    sync_session.add(
+        IngestEvent(
+            user_id=me["id"],
+            received_at=datetime.now(timezone.utc) - timedelta(hours=50),
+            status="ok",
+            http_status=200,
+        )
+    )
+    sync_session.commit()
+
+    status = client.get("/api/me/ingest-status", headers=as_user(USER_A)).json()
+    assert status["last_success_at"] is not None
+    assert status["hours_since_success"] > 48
+    assert status["stale"] is True
 
 
 # --- the placeholder ------------------------------------------------------

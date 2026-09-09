@@ -21,7 +21,9 @@ Specs: [`BUILD_SPEC.md`](BUILD_SPEC.md) (authoritative), [`HANDOVER.md`](HANDOVE
 | 6 — TDEE screen | Done — React shell, tab bar, session guard, TDEE screen, chart, paste import, PWA |
 | 7 — Goals and checkpoints | Done — goal editor, checkpoints, `TrendChart`, encouraging metrics |
 | TDEE rework | Done — span-based robust estimate, trust surfacing, Data tab |
-| 8&ndash;10 | Not started — photos, second user, ops |
+| 8 — Progress entries, photos, compare | Done — client resize, server re-encode, EXIF stripped, wipe compare |
+| 9 — Second user | Deferred by choice, not blocked by code. Needs her Authentik login and her own numbers |
+| 10 — Operations | Done — SQLite quiesce hook in the nightly restic run, restore rehearsal script, staleness window pinned by a test |
 
 ### Frontend
 
@@ -133,6 +135,66 @@ jumpier, longer lags because TDEE genuinely falls as weight comes off. The sheet
 defaults to 12; its ancestor used 4.
 
 [tdee-thread]: https://www.reddit.com/r/Fitness/comments/4mhvpn/adaptive_tdee_tracking_spreadsheet_v3_rescue/
+
+### Progress entries and photos
+
+An entry is a date, whatever was measured that day, and up to one photo per
+angle (`front` / `side` / `back`). It is deliberately not a `daily_log`: the
+daily rows are a machine feed the phone overwrites nightly, and these are typed
+by hand and never touched by ingest. `POST /api/progress` upserts on the date
+rather than 409ing, because the add form is the editor — someone who takes the
+front photo in the morning and the side one that evening is filling in one
+entry, not colliding with it.
+
+The image path runs twice on purpose. The browser resizes to 1600px and encodes
+JPEG at 0.82 first, which converts HEIC on iOS (Safari's canvas decodes it
+natively) and turns a 4MB cellular upload into ~250KB. The server then re-decodes
+whatever actually arrived, because a Shortcut or a desktop drag-and-drop still
+delivers the original.
+
+Two properties are load-bearing and both have tests:
+
+- **`exif_transpose` runs before the EXIF-free save.** Reverse them and every
+  portrait photo is stored sideways, permanently, with no way back.
+- **The stored file has no EXIF at all**, which is what keeps the home address
+  out of a set of shirtless photos taken in it.
+
+Photos are served by `GET /api/photos/{id}`, never `StaticFiles`: the layout is
+`<user_id>/<entry_id>/<angle>.jpg`, so a mount would make every photo readable by
+anyone who can increment two integers. Ownership is a join in the query, not a
+separate `if` a later refactor can drop, and a miss is 404 rather than 403 so the
+id is never confirmed to exist.
+
+The compare view overlays the two photos and wipes between them rather than
+placing them side by side. Two thumbnails of the same person months apart just
+look like two pictures of the same person; the difference only reads when the
+same shoulder sits in the same place.
+
+### Backup and restore
+
+Covered by the existing `daily_home_backup.sh` restic job — the data lives at
+`~/Docker/health/data`, inside `$USERDIR`, so it goes off-site encrypted with no
+new configuration. Do not add it to that script's exclude list.
+
+The one gap §10 warns about is closed by a pre-backup hook. The job now runs
+`PRE_BACKUP_HOOKS` before it stops any containers, and
+`scripts/quiesce.sh` uses the container's own `sqlite3` to write a consistent
+`data/backup/app.db` through SQLite's `.backup`. It is best effort by design: a
+failure logs and the night's backup of everything else still runs.
+
+**Restore reads `data/backup/app.db`, not the live `data/app.db` beside it.**
+The live file is captured too, but it is copied under a running writer in WAL
+mode, so it is only trustworthy if the container happened to be stopped.
+
+Rehearse it — the point is to know the answer before a real loss:
+
+```bash
+sudo /home/stibbz/Docker/health/scripts/restore-rehearsal.sh
+```
+
+It restores the newest snapshot into a scratch directory, runs
+`PRAGMA integrity_check`, counts the rows, and asserts every `photos` row has a
+file behind it. Nothing live is touched.
 
 ### Running the backend locally
 
@@ -487,6 +549,8 @@ be captured as a bonus. The bespoke `scripts/backup.sh` in §10 is **not needed*
    volume** (§9) — house convention, and it is what puts the data inside the
    existing off-site backup.
 3. **No `scripts/backup.sh`** (§10) — superseded by the existing restic job.
+   What Phase 10 added instead is `scripts/quiesce.sh`, a pre-backup hook for
+   that job, plus `scripts/restore-rehearsal.sh`.
 4. **No `certresolver` / `tls` router labels** (§4.2b) — TLS is configured on the
    `websecure` entrypoint stack-wide.
 
@@ -495,6 +559,11 @@ be captured as a bonus. The bespoke `scripts/backup.sh` in §10 is **not needed*
 - ~~Header names, DNS, outpost behaviour.~~ **All confirmed live** — see above.
   `X-authentik-username` and `X-authentik-email` both arrive as declared.
 - User 1 is `Stibbz` (auto-provisioned as id 1). **User 2's username is still
-  needed** — she gets it by logging in once, which provisions her. *Blocks Phase 9.*
-- Everything in BUILD_SPEC §12 items 3–5 (bodyfat visibility, user 2's goal data,
-  theme) is unchanged by this recon.
+  needed** — she gets it by logging in once, which provisions her. *Blocks Phase 9,
+  which is deferred until the app is finished.*
+- BUILD_SPEC §12 item 3 (bodyfat) and item 5 (theme) are **resolved as spec'd**:
+  `show_bodyfat` defaults on, the field is collapsed behind a disclosure in the
+  entry form, and it feeds none of the encouraging metrics either way;
+  `theme_pref` defaults to `system` with a per-user override in Settings.
+- §12 item 4, user 2's goal data, still has to come from her. Do not seed it
+  from user 1's.

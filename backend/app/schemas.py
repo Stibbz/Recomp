@@ -10,6 +10,12 @@ from .services.tdee import DEFAULT_ROLLING_WEEKS
 
 THEMES = ("system", "light", "dark")
 
+#: A model with a field called `date` shadows the type inside its own class body,
+#: so `date | None = None` there resolves the annotation against the default and
+#: fails with "unsupported operand for |: NoneType and NoneType". Aliasing the
+#: union once, out here, is the cheapest way to keep the field named `date`.
+OptionalDate = date | None
+
 
 class GoalSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -278,6 +284,58 @@ class GoalPatch(BaseModel):
     photo_interval_weeks: int | None = Field(default=None, ge=1, le=52)
     major_checkpoint_interval_weeks: int | None = Field(default=None, ge=1, le=104)
     is_active: bool | None = None
+
+
+class PhotoOut(BaseModel):
+    """Metadata only. The bytes come from GET /api/photos/{id}, which checks
+    ownership in the query (§6.2)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    angle: str
+    width: int | None = None
+    height: int | None = None
+    bytes: int | None = None
+    created_at: datetime
+
+
+class ProgressEntryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    goal_id: int | None = None
+    date: date
+    weight_kg: float | None = None
+    bodyfat_pct: float | None = None
+    waist_cm: float | None = None
+    chest_cm: float | None = None
+    notes: str | None = None
+    photos: list[PhotoOut] = []
+
+
+class ProgressEntryIn(BaseModel):
+    """A measurement of a body on a date. Every field but the date is optional:
+    a photo-only entry is a perfectly good entry."""
+
+    date: date
+    weight_kg: float | None = Field(default=None, ge=WEIGHT_MIN_KG, le=WEIGHT_MAX_KG)
+    bodyfat_pct: float | None = Field(default=None, ge=1, le=70)
+    waist_cm: float | None = Field(default=None, ge=30, le=250)
+    chest_cm: float | None = Field(default=None, ge=30, le=250)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class ProgressEntryPatch(BaseModel):
+    """An explicit null clears, as on a checkpoint: a waist typed into the wrong
+    field has to be removable, not merely overwritable."""
+
+    date: OptionalDate = None
+    weight_kg: float | None = Field(default=None, ge=WEIGHT_MIN_KG, le=WEIGHT_MAX_KG)
+    bodyfat_pct: float | None = Field(default=None, ge=1, le=70)
+    waist_cm: float | None = Field(default=None, ge=30, le=250)
+    chest_cm: float | None = Field(default=None, ge=30, le=250)
+    notes: str | None = Field(default=None, max_length=2000)
 
 
 class TrendPointOut(BaseModel):

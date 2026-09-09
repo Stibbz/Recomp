@@ -1,0 +1,114 @@
+# health
+
+Body-recomposition tracker (weight / TDEE / goals) for two users, at
+`health.draak.org`. FastAPI + SQLite backend, React 18 + Vite PWA served by
+FastAPI at `/`, behind Traefik + Authentik forward-auth.
+
+Specs: `BUILD_SPEC.md` is **authoritative**; `HANDOVER.md` is requirements
+background; `README.md` carries the deploy runbook and build status.
+
+## Commands
+
+```bash
+cd backend
+uv sync
+export DATABASE_URL="sqlite+aiosqlite:///./dev.db"
+export PHOTO_ROOT=./dev-photos STATIC_ROOT=../frontend/dist
+export TRUST_AUTH_HEADERS=false DEV_USERNAME=Stibbz
+uv run alembic upgrade head
+uv run pytest                      # full suite, ~7s
+uv run alembic check               # models vs migrations, after any model edit
+uv run uvicorn app.main:app --reload
+
+cd frontend
+npm run build                      # tsc -b && vite build -> dist/
+npm run typecheck
+```
+
+`sudo docker compose up -d --build health` from `~/Docker/` to deploy.
+
+## Gotchas
+
+- **`PHOTO_ROOT` and `STATIC_ROOT` default to container paths.** Without them
+  set, local startup dies on a read-only `/data`. Not obvious from the error.
+- **The Authentik username is `Stibbz`, capital S.** `current_user` does an
+  exact-match lookup and **auto-provisions on miss**, so `DEV_USERNAME=stibbz`
+  silently creates a second, empty user instead of failing. If local data looks
+  mysteriously absent, check the casing first.
+- **The database runs in WAL mode.** `cp data/app.db` leaves uncheckpointed
+  rows behind and looks empty-ish; use `sqlite3 data/app.db ".backup target"`
+  for any snapshot. Never point a dev server at `data/app.db` in place.
+- **Pydantic request-schema defaults beat column defaults.** `model_dump()`
+  always includes a defaulted field, so a literal in `GoalIn` is written on
+  every create regardless of the column's `server_default`. Source such values
+  from the service constant (`DEFAULT_ROLLING_WEEKS`) rather than restating them.
+- **Exclusion flags are user state; ingest must never write them.**
+  `upsert_daily_log` touches value and source columns only, so a phone re-push
+  cannot resurrect a day switched off by hand. There is a test pinning this.
+- **Migration `0002` is unapplied in production** until the container next
+  starts — it adds the exclusion columns and moves `tdee_rolling_weeks` 6 → 8.
+- **A Pydantic model with a field called `date` shadows the type in its own class
+  body.** `date: date | None = None` fails at import with "unsupported operand
+  for |: NoneType and NoneType", because the annotation resolves against the
+  default that was just assigned. `schemas.OptionalDate` exists for this; a bare
+  `date: date` (no default) is fine, which is why it only bites the patch models.
+- **`exif_transpose` must run before the EXIF-free save** in
+  `services/photostore.py`. It bakes the rotation into the pixels; reverse the
+  two and every portrait photo is stored sideways with the tag that said so
+  discarded. Never pass `exif=` to `Image.save` here — that restores the GPS.
+- **A 204 has no content type**, and `api/client.ts` treats a missing
+  `application/json` as an expired session. The status check has to come first or
+  every successful DELETE reloads the page.
+
+## Architecture
+
+```
+backend/app/
+  services/          pure functions, no DB access -- all the real logic
+    tdee.py            span-based estimate, Theil-Sen slope, cell classification
+    trend.py           7-day trailing weight trend (>=3 readings or None)
+    goalline.py        piecewise geometric interpolation through checkpoints
+    metrics.py         encouraging metrics (§3.6)
+    healthexport.py    ingest payload parsing, unit + plausibility bounds
+    photostore.py      decode, orient, downscale, strip EXIF; on-disk layout
+  routers/           thin: load rows, call a service, shape the response
+frontend/src/
+  screens/           Progress / Tdee / Goal / Data (+ Settings behind a gear)
+  components/charts/ hand-written SVG; no chart library
+  lib/               rate.ts, trust.ts -- score -> colour -> wording
+                     photo.ts -- canvas resize before upload
+scripts/             quiesce.sh (backup pre-hook), restore-rehearsal.sh
+```
+
+**Every derived number is computed server-side** and read from `/api/metrics/*`.
+The trend, the goal line and the metrics built on them are one set of rules; a
+second implementation in the client would drift. Screens only format.
+
+## Domain rules that look like bugs but aren't
+
+- **The weekly rate is an output of the checkpoints, never a stored constant**
+  (§3.5). No goal field holds a rate and no form asks for one.
+- **Losing weight makes the slope negative, so subtracting it raises TDEE above
+  intake.** Correct. Do not "simplify" the sign away.
+- **No week is ever excluded from TDEE.** The old completeness gate coupled
+  weight and calorie data through `n_complete`, which threw away good weigh-ins
+  over thin food logging. `confidence` on a weekly bucket is now descriptive
+  only and gates nothing.
+- **Photos are served by a route, never `StaticFiles`.** The layout is
+  `<user_id>/<entry_id>/<angle>.jpg`, so a mount would make every photo readable
+  by anyone who can increment two integers. Ownership is a join inside the query
+  on purpose; a miss is 404 rather than 403 so the id is never confirmed.
+- **Red is allowed only for data quality and destructive actions**, never for a
+  weight, rate, pace or checkpoint (§8.1). The rate gradient stops at amber on
+  purpose.
+
+## Conventions
+
+- `BUILD_SPEC.md` records deliberate departures as **`[CORRECTION]` blocks**
+  rather than silent edits. Follow that pattern — the spec stays authoritative
+  and the reasoning stays with it.
+- Tests that seed data must seed it **in the past** (only finished days count as
+  intake) and **relative to the clock**, not to a literal date that will roll by.
+  See `recent_monday()` in `tests/test_daily_metrics.py`.
+- Per-module pytest fixtures are the house style here; each API test file
+  defines its own `db_file` / `client`.

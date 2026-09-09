@@ -5,6 +5,7 @@ import type {
   Goal,
   IngestStatus,
   Me,
+  ProgressEntry,
   Summary,
   Tdee,
   Trend,
@@ -25,6 +26,7 @@ interface Data {
   goals: Goal[];
   trend: Trend;
   summary: Summary;
+  entries: ProgressEntry[];
 }
 
 export default function App() {
@@ -35,16 +37,18 @@ export default function App() {
 
   const load = useCallback(async () => {
     try {
-      const [me, tdee, days, status, goals, trend, summary] = await Promise.all([
-        api.get<Me>("/api/me"),
-        api.get<Tdee>("/api/metrics/tdee"),
-        api.get<DailyLog[]>("/api/daily"),
-        api.get<IngestStatus>("/api/me/ingest-status"),
-        api.get<Goal[]>("/api/goals"),
-        api.get<Trend>("/api/metrics/trend"),
-        api.get<Summary>("/api/metrics/summary"),
-      ]);
-      setData({ me, tdee, days, status, goals, trend, summary });
+      const [me, tdee, days, status, goals, trend, summary, entries] =
+        await Promise.all([
+          api.get<Me>("/api/me"),
+          api.get<Tdee>("/api/metrics/tdee"),
+          api.get<DailyLog[]>("/api/daily"),
+          api.get<IngestStatus>("/api/me/ingest-status"),
+          api.get<Goal[]>("/api/goals"),
+          api.get<Trend>("/api/metrics/trend"),
+          api.get<Summary>("/api/metrics/summary"),
+          api.get<ProgressEntry[]>("/api/progress"),
+        ]);
+      setData({ me, tdee, days, status, goals, trend, summary, entries });
       setError(null);
     } catch (err) {
       // SessionExpired has already triggered a reload to Authentik.
@@ -119,6 +123,9 @@ export default function App() {
             days={data.days}
             summary={data.summary}
             trend={data.trend}
+            entries={data.entries}
+            showBodyfat={data.me.show_bodyfat}
+            onReload={() => void load()}
           />
         ) : null}
         {tab === "tdee" ? (

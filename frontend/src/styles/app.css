@@ -736,6 +736,220 @@ textarea:focus-visible,
   cursor: pointer;
 }
 
+/* ---------- progress entries ---------- */
+
+/* A row that is itself the tap target. Reset to the surrounding list rather than
+   styled as a button: it has to read as a line in a grouped list, not a control
+   sitting inside one. */
+.row-tappable {
+  width: 100%;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row-tappable:active {
+  background: var(--surface-2);
+}
+
+.row-tappable + .row-tappable {
+  border-top: 0.5px solid var(--separator);
+}
+
+.photo-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 4px;
+  margin-bottom: 12px;
+}
+
+.photo-thumb {
+  flex: none;
+  width: 84px;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.photo-thumb img {
+  display: block;
+  width: 84px;
+  height: 112px;
+  object-fit: cover;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.photo-thumb span {
+  display: block;
+  margin-top: 4px;
+}
+
+.photo-thumb:active {
+  opacity: 0.6;
+}
+
+.photo-slots {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+/* The slot itself is the 44pt target (§8.3) and then some -- a 3:4 well large
+   enough to see what was taken. */
+.photo-slot-target {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  padding: 0;
+  border: 0.5px dashed var(--separator);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--accent);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.photo-slot-target:active {
+  opacity: 0.6;
+}
+
+.photo-slot-target[disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.photo-slot-target img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photo-slot-empty {
+  font-size: 28px;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.photo-slot-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 5px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.photo-slot-meta .link {
+  font-size: 12px;
+}
+
+/* ---------- compare ---------- */
+
+/* Overlaid rather than side by side: two thumbnails of the same person months
+   apart just look like two pictures of the same person. Stacking them so the
+   same shoulder sits in the same place is what makes the difference legible. */
+
+.compare {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  background: var(--surface-2);
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+.compare img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.compare-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+/* The native range is the control: it is draggable, keyboard-operable and
+   screen-reader-labelled for free. Its track is hidden and its thumb enlarged so
+   what shows is the divider handle. */
+.compare-range {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: ew-resize;
+}
+
+.compare-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+
+.compare-range::-moz-range-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+
+.compare-range:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.compare-labels {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 16px;
+  font-size: 13px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.picker-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px;
+}
+
+.picker-row .chip {
+  flex: 0 1 auto;
+  min-width: 5.5rem;
+  background: var(--surface-2);
+}
+
 /* ---------- destructive actions ---------- */
 
 .btn-danger {

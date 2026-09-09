@@ -701,6 +701,12 @@ async def get_photo(photo_id: int, user = Depends(current_user), db = ...):
 
 Deletion of a `progress_entry` cascades in the DB and must also unlink the files — do it in the same request, and tolerate missing files.
 
+**[CORRECTION] The angle set is `front` / `side` / `back`, and one photo per angle per entry.** The spec names an `angle` field without saying what may go in it. Three fixed values, validated at the boundary, is what makes the compare view possible at all: "the front photo from week 4" has to name exactly one image, so re-uploading an angle replaces it rather than adding a second row. A free-text angle would leave the compare view guessing.
+
+**[CORRECTION] `POST /api/progress` upserts on the date rather than returning 409.** `uq_progress_entries_user_id` allows one entry per day and the add form is the same form as the editor — the same reasoning as bulk checkpoint creation. Someone who photographs the front angle in the morning and the side angle that evening is filling in one entry, not colliding with it. `PATCH` still 409s on a date move onto an occupied day, because that one really is a collision.
+
+**[CORRECTION] An entry is created as soon as the first photo is chosen, not on save.** Photos need an entry id to hang from. Rather than making people save an empty entry first and come back, the form POSTs the measurements it has when the first photo is picked, and the later save PATCHes the same row — which works precisely because the POST above upserts.
+
 ---
 
 ## 7. API surface
@@ -878,6 +884,10 @@ find "$DEST" -name '*.tar.gz' -mtime +30 -delete
 
 Off-site: `restic` to whatever remote you already use, with a repository password. This is body-composition data and nude-adjacent progress photos of two identifiable people — if any copy leaves the house it is encrypted at rest, and the restore path gets tested once, now, rather than discovered during an actual loss.
 
+**[CORRECTION] No standalone backup script; a pre-backup hook on the existing job instead.** Phase 0 found `daily_home_backup.sh` already backing up all of `$USERDIR` to Proton Drive through restic, which the bind mount at `~/Docker/health/data` puts this service inside for free. The only genuine gap was the WAL quiesce this section warns about, so what Phase 10 added is `scripts/quiesce.sh` — invoked through a new `PRE_BACKUP_HOOKS` array in that job, before it stops any containers, writing `data/backup/app.db` via the container's own `sqlite3 .backup`. The hook is best effort: a failure logs and the rest of the night's snapshot still runs, because losing every other service's backup over one database would be the worse outcome.
+
+**Restore reads `data/backup/app.db`, never the live `data/app.db` beside it** — the live file is in the snapshot too, but copied under a running writer. `scripts/restore-rehearsal.sh` is the rehearsal this section asks for: newest snapshot into a scratch directory, `PRAGMA integrity_check`, row counts, and an assertion that every `photos` row has a file behind it.
+
 ---
 
 ## 11. Build sequence
@@ -953,7 +963,7 @@ Not blocking Phase 1–4; resolve before the phase named.
 
 1. **Everything in the §0.1.1 inventory** — resolved by Phase 0, not by assumption. Chief among them: the exact Authentik header names, the existing middleware chain names, and whether the Authentik chain already strips inbound identity headers. *Blocks Phase 5.* The header names are config keys, so this is a compose change rather than a code change.
 2. ~~Domain.~~ **Resolved: `health.draak.org`.** Confirm the record does not already exist and that the cert path for it matches how other `*.draak.org` hosts are issued.
-3. **Bodyfat visibility** — handover §7.5. Spec'd as a `show_bodyfat` user preference defaulting to on, collapsed in the entry form, and excluded from all encouraging metrics regardless. If you would rather it not exist at all, say so before Phase 8.
+3. ~~**Bodyfat visibility**~~ — **Resolved as spec'd, built in Phase 8.** `show_bodyfat` defaults on, the field sits behind a disclosure in the entry form rather than in the eye line, and `SummaryOut` reads it in none of the encouraging metrics either way.
 4. **User 2's goal data** — start stats, target weight and date, per-checkpoint targets and visual goals. Must come from her. *Blocks Phase 9.* Explicitly do not seed from user 1.
-5. **Theme** — handover §7.4. Spec'd as `system` default with a per-user override, which makes the question moot; confirm neither of you wants it forced.
-6. **Backup** — whether the existing host backup job covers this volume adequately (§10), and if an off-site copy is wanted, restic to where. *Blocks Phase 10, informed by Phase 0.*
+5. ~~**Theme**~~ — **Resolved as spec'd.** `theme_pref` defaults to `system`, with a per-user override in Settings that stamps `data-theme` on `<html>`.
+6. ~~**Backup**~~ — **Resolved by Phase 0 and closed by Phase 10.** Covered by `daily_home_backup.sh` → restic → Proton Drive, plus the quiesce hook and restore rehearsal in the §10 correction above.

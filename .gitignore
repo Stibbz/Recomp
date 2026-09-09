@@ -33,6 +33,10 @@ frontend/*
 !frontend/public/
 !frontend/public/**
 
+# Ops scripts: the backup pre-hook and the restore rehearsal.
+!scripts/
+!scripts/**
+
 # Runtime data lives here and is backed up by daily_home_backup.sh, not git.
 data/
 **/__pycache__/

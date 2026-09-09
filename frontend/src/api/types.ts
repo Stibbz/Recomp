@@ -117,6 +117,29 @@ export interface Goal {
   segments: Segment[];
 }
 
+export type Angle = "front" | "side" | "back";
+
+export interface Photo {
+  id: number;
+  angle: Angle;
+  width: number | null;
+  height: number | null;
+  bytes: number | null;
+  created_at: string;
+}
+
+export interface ProgressEntry {
+  id: number;
+  goal_id: number | null;
+  date: string;
+  weight_kg: number | null;
+  bodyfat_pct: number | null;
+  waist_cm: number | null;
+  chest_cm: number | null;
+  notes: string | null;
+  photos: Photo[];
+}
+
 export interface TrendPoint {
   date: string;
   raw: number | null;
