@@ -5,7 +5,8 @@ Body-recomposition tracker (weight / TDEE / goals) for two users, at
 FastAPI at `/`, behind Traefik + Authentik forward-auth.
 
 Specs: `BUILD_SPEC.md` is **authoritative**; `HANDOVER.md` is requirements
-background; `README.md` carries the deploy runbook and build status.
+background; `README.md` carries the deploy runbook and build status;
+`BACKLOG.md` lists API/UI gaps, inconsistencies and designs still needed.
 
 ## Commands
 
@@ -45,8 +46,15 @@ npm run typecheck
 - **Exclusion flags are user state; ingest must never write them.**
   `upsert_daily_log` touches value and source columns only, so a phone re-push
   cannot resurrect a day switched off by hand. There is a test pinning this.
-- **Migration `0002` is unapplied in production** until the container next
-  starts — it adds the exclusion columns and moves `tdee_rolling_weeks` 6 → 8.
+- **Migrations apply on container start** (`alembic upgrade head` is in `CMD`),
+  so a schema change is live only after the next deploy. `0002` adds the
+  exclusion columns and moves `tdee_rolling_weeks` 6 → 8.
+- **`frontend/.design-sync/ds-entry.ts` is a hand-maintained barrel**, and its
+  `import "../src/styles/tokens.css"` looks unused but is load-bearing — it is
+  how the custom properties reach the synced bundle. A new shared component does
+  not reach the design system until it is added there *and* to
+  `componentSrcMap`. Re-sync with `/design-sync`; see
+  `frontend/.design-sync/NOTES.md` for the rest.
 - **A Pydantic model with a field called `date` shadows the type in its own class
   body.** `date: date | None = None` fails at import with "unsupported operand
   for |: NoneType and NoneType", because the annotation resolves against the
@@ -101,6 +109,10 @@ second implementation in the client would drift. Screens only format.
 - **Red is allowed only for data quality and destructive actions**, never for a
   weight, rate, pace or checkpoint (§8.1). The rate gradient stops at amber on
   purpose.
+- **Colour has two vocabularies and they don't mix.** `--metric-*` says *what*
+  is measured (dietary energy, weight, energy balance), never how good it is;
+  `--interactive` is neutral ink for controls. Never a metric hue on a button,
+  never `--interactive` on a data series.
 
 ## Conventions
 
