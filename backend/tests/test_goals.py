@@ -558,3 +558,83 @@ def test_two_users_can_each_hold_an_active_goal(client, sync_session):
     assert response.status_code == 201
     active = sync_session.scalars(select(Goal).where(Goal.is_active.is_(True))).all()
     assert len(active) == 2
+
+
+# --- reset ----------------------------------------------------------------
+
+
+def test_resetting_a_goal_keeps_every_measurement(client, sync_session):
+    """The whole promise of the reset: the plan goes, the data does not."""
+    goal = create_seed_goal(client)
+    seed_weights(client, SEED_START_DATE, [95.0, 94.8, 94.6])
+    client.patch(
+        f"/api/daily/{SEED_START_DATE.isoformat()}/flags",
+        json={"weight_excluded": True},
+        headers=as_user(),
+    )
+
+    response = client.delete(f"/api/goals/{goal['id']}", headers=as_user())
+
+    assert response.status_code == 204
+    assert client.get("/api/goals", headers=as_user()).json() == []
+
+    days = client.get("/api/daily", headers=as_user()).json()
+    assert len(days) == 3
+    assert [d["weight_kg"] for d in days] == [95.0, 94.8, 94.6]
+    # Including which values were switched off by hand.
+    assert days[0]["weight_excluded"] is True
+
+
+def test_resetting_takes_the_checkpoints_with_it(client, sync_session):
+    goal = create_seed_goal(client)
+    assert len(goal["checkpoints"]) == 3
+
+    client.delete(f"/api/goals/{goal['id']}", headers=as_user())
+
+    assert sync_session.scalars(select(Checkpoint)).all() == []
+
+
+def test_the_same_goal_can_be_rebuilt_afterwards(client):
+    """Retyping the original start date gives the original line back, because
+    nothing the line is drawn from was ever stored."""
+    first = create_seed_goal(client)
+    before = client.get("/api/metrics/trend", headers=as_user()).json()["points"]
+
+    client.delete(f"/api/goals/{first['id']}", headers=as_user())
+    create_seed_goal(client)
+    after = client.get("/api/metrics/trend", headers=as_user()).json()["points"]
+
+    assert [p["goal"] for p in before] == [p["goal"] for p in after]
+
+
+def test_a_progress_entry_survives_the_reset_detached(client, sync_session):
+    """An entry is a measurement of a body on a date. It does not stop being
+    true because the plan it was filed under is gone."""
+    goal = create_seed_goal(client)
+    user = sync_session.scalars(select(User)).one()
+    sync_session.add(
+        ProgressEntry(
+            user_id=user.id,
+            goal_id=goal["id"],
+            date=date(2026, 9, 20),
+            notes="jeans looser",
+        )
+    )
+    sync_session.commit()
+
+    assert client.delete(f"/api/goals/{goal['id']}", headers=as_user()).status_code == 204
+
+    sync_session.expire_all()
+    entry = sync_session.scalars(select(ProgressEntry)).one()
+    assert entry.goal_id is None
+    assert entry.notes == "jeans looser"
+
+
+def test_resetting_someone_elses_goal_is_a_404(client, sync_session):
+    goal = create_seed_goal(client, USER_A)
+
+    assert (
+        client.delete(f"/api/goals/{goal['id']}", headers=as_user(USER_B)).status_code
+        == 404
+    )
+    assert len(sync_session.scalars(select(Goal)).all()) == 1

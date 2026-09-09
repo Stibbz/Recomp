@@ -735,3 +735,42 @@ textarea:focus-visible,
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* ---------- destructive actions ---------- */
+
+.btn-danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.confirm-title {
+  margin: 0 0 14px;
+  font-size: 17px;
+  font-weight: 590;
+  color: var(--text);
+}
+
+.confirm-heading {
+  margin: 16px 0 6px;
+  font-size: 13px;
+  font-weight: 590;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-2);
+}
+
+.confirm-heading:first-of-type {
+  margin-top: 0;
+}
+
+.confirm-list {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.confirm-list li + li {
+  margin-top: 5px;
+}

@@ -11,13 +11,13 @@ from __future__ import annotations
 from dataclasses import asdict
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from ..db import get_session
 from ..deps import current_user
-from ..models import Checkpoint, Goal, User, utcnow
+from ..models import Checkpoint, Goal, ProgressEntry, User, utcnow
 from ..schemas import (
     CheckpointIn,
     CheckpointOut,
@@ -149,6 +149,35 @@ async def update_goal(
 
     await db.commit()
     return _serialise(await _load_goal(db, user, goal.id))
+
+
+@router.delete("/api/goals/{goal_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_goal(
+    goal_id: int,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> None:
+    """Start over: drop the plan, keep every measurement.
+
+    A goal is only a plan -- cheap to retype, and nothing about it is a record
+    of anything that happened. The weigh-ins, the calorie logs and the switches
+    on the Data tab all survive untouched, which is what makes rebuilding the
+    same goal from the same start date give the same line back.
+
+    Progress entries survive too, detached rather than deleted: an entry is a
+    measurement of a body on a date, and it does not stop being true because
+    the plan it was filed under is gone.
+    """
+    goal = await _load_goal(db, user, goal_id)
+
+    await db.execute(
+        update(ProgressEntry)
+        .where(ProgressEntry.goal_id == goal.id, ProgressEntry.user_id == user.id)
+        .values(goal_id=None)
+    )
+    # Checkpoints go with it, by cascade on both the ORM and the FK.
+    await db.delete(goal)
+    await db.commit()
 
 
 @router.get("/api/goals/{goal_id}/checkpoints", response_model=list[CheckpointOut])

@@ -1,7 +1,93 @@
 import { useState } from "react";
+import { api } from "../api/client";
 import type { Goal, Summary } from "../api/types";
 import { GoalForm } from "../components/GoalForm";
 import { Card, Empty, NavBar, Row, Section, fmt } from "../components/ui";
+
+/* Resetting is destructive to the plan and to nothing else, and the panel has
+ * to make that difference obvious -- "start over" is frightening precisely
+ * because it sounds like it might take the measurements with it. It does not,
+ * which is why the same start date rebuilds the same line. */
+function ResetConfirm({
+  goal,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  goal: Goal;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <>
+      <Card>
+        <div className="pad">
+          <p className="confirm-title">Reset this goal?</p>
+
+          <p className="confirm-heading">What goes</p>
+          <ul className="confirm-list">
+            <li>
+              The plan itself — started {fmt.date(goal.start_date)} at{" "}
+              {fmt.kg(goal.start_weight_kg)}, targeting{" "}
+              {fmt.kg(goal.target_weight_kg)} by {fmt.date(goal.target_date)}.
+            </li>
+            <li>
+              {goal.checkpoints.length === 0
+                ? "No checkpoints are set."
+                : `All ${goal.checkpoints.length} checkpoints and their targets.`}
+            </li>
+          </ul>
+
+          <p className="confirm-heading">What stays, untouched</p>
+          <ul className="confirm-list">
+            <li>Every weigh-in and every calorie entry.</li>
+            <li>Which values you've switched off on the Data tab.</li>
+            <li>Your phone sync tokens and settings.</li>
+          </ul>
+
+          <p className="confirm-heading">Afterwards</p>
+          <ul className="confirm-list">
+            <li>
+              This tab returns to a blank slate, ready for a new goal.
+            </li>
+            <li>
+              Progress keeps its weight trend but loses the goal line and the
+              pace figures until you set a new goal.
+            </li>
+            <li>
+              TDEE carries on unaffected — it reads your logs, not your plan.
+            </li>
+            <li>
+              Entering {fmt.date(goal.start_date)} and{" "}
+              {fmt.kg(goal.start_weight_kg)} again rebuilds exactly the line you
+              have now. Nothing it is drawn from was ever stored.
+            </li>
+          </ul>
+        </div>
+      </Card>
+
+      <div className="btn-row">
+        <button
+          className="btn btn-quiet"
+          type="button"
+          onClick={onCancel}
+          disabled={busy}
+        >
+          Keep it
+        </button>
+        <button
+          className="btn btn-danger"
+          type="button"
+          onClick={onConfirm}
+          disabled={busy}
+        >
+          {busy ? "Resetting…" : "Reset goal"}
+        </button>
+      </div>
+    </>
+  );
+}
 
 export function GoalScreen({
   goal,
@@ -15,6 +101,20 @@ export function GoalScreen({
   onReload: () => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function reset() {
+    if (goal === null) return;
+    setBusy(true);
+    try {
+      await api.delete(`/api/goals/${goal.id}`);
+      setConfirming(false);
+      onReload();
+    } finally {
+      setBusy(false);
+    }
+  }
 
   if (editing) {
     return (
@@ -156,6 +256,31 @@ export function GoalScreen({
             >
               Edit goal
             </button>
+          </Section>
+
+          <Section title="Start over">
+            {confirming ? (
+              <ResetConfirm
+                goal={goal}
+                busy={busy}
+                onCancel={() => setConfirming(false)}
+                onConfirm={reset}
+              />
+            ) : (
+              <>
+                <button
+                  className="btn btn-danger"
+                  type="button"
+                  onClick={() => setConfirming(true)}
+                >
+                  Reset goal
+                </button>
+                <p className="note">
+                  Clears the plan and leaves every weigh-in and calorie entry
+                  exactly as it is.
+                </p>
+              </>
+            )}
           </Section>
         </>
       )}

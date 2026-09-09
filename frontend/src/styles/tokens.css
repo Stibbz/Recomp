@@ -21,10 +21,12 @@
   --fill-ahead: rgba(52, 199, 89, 0.08);
   --fill-behind: rgba(255, 159, 10, 0.08);
 
-  /* DATA QUALITY ONLY. §8.1 rules out red for anything describing a body, and
-     that stands: never a weight, a rate, a pace or a checkpoint. This exists so
-     a TDEE figure built on two weigh-ins can say "do not act on me", which is a
-     statement about the estimate and not about the person. */
+  /* Red is allowed for exactly two things: the quality of an estimate, and a
+     destructive action. Never for anything describing a body -- not a weight,
+     a rate, a pace or a checkpoint. §8.1's rule is that a person's progress is
+     never rendered in the colour of an error, and that still holds; "this
+     figure is not worth acting on" and "this button deletes something" are
+     statements about the app, not about the person. */
   --danger: #ff453a;
   --danger-soft: rgba(255, 69, 58, 0.12);
 
