@@ -33,6 +33,16 @@ frontend/*
 !frontend/public/
 !frontend/public/**
 
+# Claude Design sync inputs: config, notes, the conventions header, the curated
+# export barrel and the authored previews. The generated bundle (ds-bundle/),
+# the staged converter (.ds-sync/) and the machine state below are NOT tracked
+# -- they are regenerated on every run.
+!frontend/.design-sync/
+!frontend/.design-sync/**
+frontend/.design-sync/.cache/
+frontend/.design-sync/learnings/
+frontend/.design-sync/node_modules/
+
 # Ops scripts: the backup pre-hook and the restore rehearsal.
 !scripts/
 !scripts/**

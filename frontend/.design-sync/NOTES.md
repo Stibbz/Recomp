@@ -1,0 +1,128 @@
+# design-sync notes — health-frontend
+
+Repo-specific gotchas for future syncs. Read this before re-running.
+
+## Shape: this is an app, not a library
+
+`health-frontend` is a private Vite SPA. There is **no library build** — `npm run
+build` emits a hashed app bundle in `dist/` with no named exports, and
+`package.json` has no `main`/`module`/`exports`. Consequences:
+
+- The converter is pointed at a **curated barrel**, `.design-sync/ds-entry.ts`,
+  via `--entry`. That file is the export surface: 14 components, deliberately
+  excluding the five `*Screen` compositions and the `fmt` / `windowPoints`
+  utilities. **Add a new shared component to the barrel or it will not sync.**
+- `--entry` is also load-bearing for a second reason: without it the converter
+  resolves `PKG_DIR` to `node_modules/health-frontend`, which does not exist
+  (npm won't self-install), and the build dies with an ENOENT on that path.
+- Prop contracts come from ts-morph reading the inline TS annotations rather
+  than shipped `.d.ts` files. All 14 parsed cleanly, but this is weaker than a
+  real library build would give.
+
+## Tokens reach designs through the JS module graph, not `tokensGlob`
+
+`src/styles/tokens.css` and `src/styles/app.css` are siblings — neither
+`@import`s the other; `main.tsx` imports both. That breaks the obvious config:
+
+- `cfg.tokensGlob` **only works relative to a `cfg.tokensPkg` inside
+  `node_modules`** (`copyTokens` returns early when `tokensPkg` is unset). Set
+  on its own it silently copies nothing and `tokens/` comes out empty — with no
+  warning. Every component then renders with undefined `--bg` / `--accent`.
+- A local `tokens-pkg` shim with a **symlink** to the real `tokens.css` also
+  fails: the collector uses `readdirSync(withFileTypes)`, whose `isFile()` is
+  `lstat`-based and false for symlinks.
+
+The working arrangement: `.design-sync/ds-entry.ts` does
+`import "../src/styles/tokens.css";`, so esbuild emits the tokens into
+`_ds_bundle.css` **first**; `cfg.cssEntry` (`app.css`) is then *appended* after
+them by the converter. Cascade order is correct and nothing is copied, so the
+tokens always track source. Verify after any build: validate should report
+tokens `defined >= referenced` (currently 19 defined / 16 referenced).
+
+## No providers
+
+There is no React context anywhere in `src/` — pure prop drilling. `cfg.provider`
+is intentionally unset. If a preview ever renders blank, context is not the cause.
+
+## `.gitignore` is ignore-by-default
+
+`health/.gitignore` starts with `*` and carves exceptions back in. Two effects:
+
+- `.ds-sync/` and `ds-bundle/` need **no** ignore rules — they are already
+  excluded. Do not "helpfully" add them.
+- The durable `.design-sync/` set is invisible to git until negations are added
+  (see the `frontend/.design-sync/` block in that file).
+
+## Environment
+
+- Claude's sandbox blocks `cdn.playwright.dev`, so `npx playwright install`
+  fails inside it with a network-allowlist 403. The browser must be installed
+  by the user from their own terminal, or via `pacman -S chromium`. Both
+  `package-validate.mjs` and `package-capture.mjs` honour `DS_CHROMIUM_PATH`.
+- `npm` 12 blocks esbuild's postinstall, which is harmless: the
+  `@esbuild/linux-x64` package ships the binary and it runs fine.
+- Node 26 / npm 12 at time of writing.
+
+## Preview decisions
+
+- Data in previews is **fixed, never generated** — no `Math.random`, no
+  `new Date()` in the data itself. A preview that renders differently per build
+  churns its own grade on every re-sync.
+- `TrendChart`, `Sparkline` and `TdeeChart` all return `null` below two usable
+  points. A thin preview there is a blank card, not an error.
+- `Compare`'s photo wipe reads `/api/photos/<id>`, which no preview can serve.
+  The `NoPhotos` cell is the truthful render; `TwoAngles` shows the real chrome
+  (angle chips, wipe slider, Then/Now pickers) with the images falling back to
+  their alt text.
+- `Compare` / `EntryForm` / `GoalForm` are full screens with their own `NavBar`,
+  not parts — they are wide and tall by nature. Only `GoalForm` actually tripped
+  `[GRID_OVERFLOW]`; it carries `cfg.overrides.GoalForm.cardMode = "column"`.
+- **The preview harness paints the page white** (`body{background:#fff}` in the
+  generated HTML), which overrides the DS's own `body{background:var(--bg)}`.
+  `Card` is `--surface` (white), so it rendered white-on-white and its radius
+  and grouping were invisible. `Card.tsx` and `Section.tsx` therefore wrap their
+  cells in a small `<Page>` div that restores `var(--bg)`. Only those two need
+  it — everywhere else the card is a container, not the subject.
+- **Two cells were deliberately cut during grading**, both because the component
+  cannot show the thing honestly in a static preview:
+  - `Compare.TwoAngles` — both `<img>`s hit `/api/photos/<id>`; unloadable, they
+    overlap their alt text into an unreadable smear that reads as a broken card.
+  - `TdeeChart.WithGaps` — `TdeeChart` filters nulls and draws a continuous line
+    rather than breaking the path, so a gapped series is indistinguishable from
+    a complete one. (`Sparkline` *does* break its path, so its `WithGaps` stays.)
+
+## Known render warns
+
+None. The final validate exits 0 with zero warnings. **Any warn on a future
+re-sync is new** — investigate it rather than assuming it was always there.
+
+## Corrections worth keeping
+
+- `ConfidenceDot level="low"` is **`--separator` (grey), not red.** An early
+  draft of the preview comment claimed it was one of the sanctioned uses of red;
+  it is not. A weekly bucket's confidence is descriptive and gates nothing, so
+  it never earns an error colour. The two real uses of `--danger` are the TDEE
+  *trust bar* and destructive actions.
+- `EntryForm showBodyfat={false}` omits the **collapsed `<details>` disclosure**,
+  not a plain field. With it on, body fat ships collapsed by design (§12.3).
+
+## Re-sync risks
+
+- **The barrel drifts.** `.design-sync/ds-entry.ts` is hand-maintained. A
+  component added to `src/components/` will not appear in the design system
+  until it is added there *and* to `cfg.componentSrcMap`. Diff the barrel
+  against `src/components/` on every re-sync.
+- **Screen exclusions are by name.** `cfg.componentSrcMap` nulls exactly the
+  five current `*Screen` exports. A newly added screen will be picked up
+  automatically unless it is nulled too.
+- **The token mechanism is subtle.** If someone "tidies" the `tokens.css` import
+  out of `ds-entry.ts` because it looks unused, tokens silently vanish from the
+  bundle and every design renders unstyled. The import is load-bearing.
+- **`EntryForm.New` and `GoalForm.New` embed today's date** (`iso(new Date())`
+  when `entry`/`goal` is null), so their screenshots differ from day to day.
+  Grades follow *sources*, not screenshots, so this does not churn grades — but
+  do not be alarmed by a date-only diff in a spot-check sheet.
+- Previews were graded against the current prop shapes in `src/api/types.ts`.
+  A change to `TrendPoint`, `TdeePoint`, `Goal` or `ProgressEntry` will not
+  break the build (previews declare their own local types) but can make a
+  preview misrepresent the real API — regrade after any type change.

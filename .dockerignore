@@ -6,5 +6,10 @@ data/
 **/__pycache__/
 **/*.pyc
 frontend/dist/
+# Claude Design sync artefacts. ds-bundle/ is regenerated on every sync, so
+# leaving it in the context busts the `COPY frontend/ ./` layer and forces a
+# needless frontend rebuild; neither directory is read by tsc or vite.
+frontend/ds-bundle/
+frontend/.ds-sync/
 *.md
 .gitignore
