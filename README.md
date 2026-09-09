@@ -15,18 +15,18 @@ Specs: [`BUILD_SPEC.md`](BUILD_SPEC.md) (authoritative), [`HANDOVER.md`](HANDOVE
 | 0 — Reconnaissance | Done (below) |
 | 1 — Skeleton and schema | Done — 8 tables, Alembic `0001`, `/healthz`, `/docs` |
 | 2 — Pure computation | Done — `tdee` / `trend` / `goalline` / `metrics`, all acceptance gates green |
-| 3 — Ingest, token auth | Code done, **awaiting deploy** — see the runbook below |
+| 3 — Ingest, token auth | Done — deployed, both phones' payloads captured |
 | 4 — Parser and upsert | Done — units, bounds, local dates, non-destructive upsert |
 | 5 — Auth boundary | Done — header identity, auto-provisioning, `/api/me`, tokens, ingest status |
 | 6 — TDEE screen | Done — React shell, tab bar, session guard, TDEE screen, chart, paste import, PWA |
-| 7 — Goals and checkpoints | Next — the goal editor and the trend-vs-goal chart |
+| 7 — Goals and checkpoints | Done — goal editor, checkpoints, `TrendChart`, encouraging metrics |
 | 8&ndash;10 | Not started — photos, second user, ops |
 
 ### Frontend
 
 React 18 + Vite + TypeScript in `frontend/`, built to static assets and served
-by FastAPI at `/`. No chart library: the TDEE chart is hand-written SVG, and the
-whole bundle is ~52 KB gzipped.
+by FastAPI at `/`. No chart library: all three charts are hand-written SVG, and
+the whole bundle is ~55 KB gzipped.
 
 ```bash
 cd frontend
@@ -39,17 +39,74 @@ For `npm run dev` to have an identity, run the backend with
 `TRUST_AUTH_HEADERS=false DEV_USERNAME=<your username>` — there is no Authentik
 in front of it locally.
 
+Every derived number is computed server-side and read from `/api/metrics/*`.
+The trend, the goal line and the metrics built on them are one set of rules; a
+second implementation in the client would drift out of agreement with the first,
+so the screens only format what the API sends.
+
+### Goals and the line
+
+A goal is a start anchor, its checkpoints, and a target. `/api/metrics/trend`
+returns the weight trend and the goal line on **one date axis**, so the chart's
+divergence fill is a per-index comparison — a client-side date join is the one
+place that could silently draw the wrong story.
+
+Two consequences worth knowing before changing anything here:
+
+- **The weekly rate is an output, never an input** (§3.5). It is interpolated
+  from the checkpoints, which is why no goal field holds a rate and no form asks
+  for one. `GET /api/goals` returns the implied `segments` so the UI can show
+  the taper without deriving it a second time.
+- **The axis spans the whole goal**, past today and out to the target date, so
+  the line reads as a plan rather than a record. The trend simply stops where
+  the data does, and `TrendChart` windows to the interesting part — otherwise
+  four weeks of real data would be a tenth of the width.
+
+Clearing a checkpoint's `target_weight_kg` (an explicit `null` on the PATCH)
+makes it visual-only and drops it as an anchor, which is how the line stops
+bending through a milestone that is about how clothes fit rather than a number.
+
+### The goal form
+
+Two rules, both in `components/GoalForm.tsx`:
+
+- **Whole weeks, never dates.** A goal is 42 weeks long; checkpoints sit at week
+  10, 20, 30. Durations are offered as 14 / 28 / 42 / 52 (42 by default) and the
+  checkpoint ladder is generated at an interval you pick. Dates are shown, but
+  they are outputs — which is also what §3.5 wants, since the line interpolates
+  over week numbers.
+- **Suggestions are placeholders.** Every weight field shows a value at
+  0.4 %/week the way a search box shows "Search…", and it vanishes on first
+  keystroke. **An untouched field commits the suggestion it was displaying**, so
+  the form can be submitted with no typing at all and saves exactly the plan it
+  was showing. Suggestions cascade from the anchor above, so editing week 20
+  re-derives every later suggestion from what you actually typed.
+
+From 95 kg over 42 weeks that yields 89.8 / 84.9 / 80.3 kg — the shape of the
+spec's seed goal, shifted for the heavier start.
+
+Beside each target the form reports the rate that target implies against the
+anchor above it, coloured on a gradient: grey at 0 %, green across the durable
+0.3–0.5 % band, amber by 1 %, and a deeper amber beyond. **No red at any point
+on the scale** (§8.1) — an ambitious plan is not an error. The wording carries
+the same meaning as the colour for anyone the hues do not reach, and the top
+band reads "faster than tends to stick" rather than anything scolding.
+
 ### Running the backend locally
 
 ```bash
 cd backend
 uv sync                       # container targets Python 3.12
 export DATABASE_URL="sqlite+aiosqlite:///./dev.db"
+export PHOTO_ROOT=./dev-photos STATIC_ROOT=../frontend/dist
 export TRUST_AUTH_HEADERS=false DEV_USERNAME=stibbz
 uv run alembic upgrade head
 uv run pytest
 uv run uvicorn app.main:app --reload
 ```
+
+`PHOTO_ROOT` and `STATIC_ROOT` default to the container's paths, so without them
+startup dies on a read-only `/data`.
 
 `uv run alembic check` asserts the models and the migration still agree; run it
 after any model change.
@@ -91,12 +148,12 @@ sudo docker compose logs traefik --since 2m | grep -i error
 
 ```bash
 cd ~/Docker
-sudo docker compose up -d --build weighttracker
-sudo docker compose logs -f weighttracker
+sudo docker compose up -d --build health
+sudo docker compose logs -f health
 ```
 
 Expect `alembic upgrade head` to run once, then uvicorn to bind. The container
-runs as `${PUID}:${PGID}` so it can write `weighttracker/data/`.
+runs as `${PUID}:${PGID}` so it can write `health/data/`.
 
 ### Ingest contract
 
@@ -182,16 +239,14 @@ supported. Adding it later is roughly an hour's work if the app is ever bought.
 
 ### 5. Issue a token per phone
 
-```bash
-sudo docker compose exec weighttracker python -m app.cli issue-token <username> --label "iPhone"
-```
+Settings → **Phone sync** → *Create a token*, signed in as the user that phone
+belongs to. The raw token is shown **once**; it goes into that phone's Shortcut
+as an `Authorization: Bearer <token>` header. Repeat for the second phone from
+her own session — the two must never share one, and issuing a token for someone
+else is not possible by design.
 
-The raw token prints **once**. It goes into that phone's Shortcut as an
-`Authorization: Bearer <token>` header. Repeat for the second phone with that
-user's own username and token — the two must never share one.
-
-`list-tokens <username>` and `revoke-token <id>` are also available. This CLI is
-temporary and gets retired in Phase 7 when the settings page takes over.
+The same screen lists and revokes tokens, and shows when each was last used. The
+Phase 3 `app.cli` helper that predated it was retired in Phase 7.
 
 ### 6. Verify the boundary before trusting it
 
@@ -219,10 +274,10 @@ Each phone gets a Shortcut that reads today's weight and dietary energy from
 Health and POSTs the contract above. Run it by hand once, then check what landed:
 
 ```bash
-sudo docker compose exec weighttracker sqlite3 /data/app.db \
+sudo docker compose exec health sqlite3 /data/app.db \
   "SELECT id, user_id, received_at, status, payload_bytes FROM ingest_events ORDER BY id DESC LIMIT 10;"
 
-sudo docker compose exec weighttracker sqlite3 /data/app.db \
+sudo docker compose exec health sqlite3 /data/app.db \
   "SELECT raw_payload FROM ingest_events WHERE status='ok' ORDER BY id DESC LIMIT 1;"
 ```
 
@@ -251,10 +306,10 @@ needs a live check.
 ### Naming
 
 The spec's §1 layout calls the project `voortgang/`. The directory that exists is
-`~/Docker/weighttracker/`, and the house convention is that the service name,
+`~/Docker/health/`, and the house convention is that the service name,
 directory name, compose filename and router prefix all match. **This build uses
-`weighttracker` throughout** — service, container, router, compose file. Read
-every `voortgang-*` identifier in the spec as `weighttracker-*`.
+`health` throughout** — service, container, router, compose file. Read
+every `voortgang-*` identifier in the spec as `health-*`.
 
 ### Traefik
 
@@ -357,7 +412,7 @@ handles retention. `daily_home_backup.sh` backs up **all of `$USERDIR`** with an
 explicit exclude list.
 
 **Consequence: if this service stores its data at
-`${USERDIR}/Docker/weighttracker/data`, it is backed up off-site, encrypted, with
+`${USERDIR}/Docker/health/data`, it is backed up off-site, encrypted, with
 zero new configuration.** That is the deciding argument for a bind mount over the
 spec's named volume, and it also satisfies §10's off-site and
 encrypted-at-rest requirements for the progress photos. Do not add the service to
@@ -366,7 +421,7 @@ the exclude list.
 The one gap is exactly the one §10 warns about: the home job copies files live,
 so a WAL-mode SQLite file would be captured mid-write. The script already has the
 mechanism for this — `DB_CONTAINERS` (currently `dawarich_db`), stopped before the
-snapshot and restarted after. Either add `weighttracker` to that array, or run a
+snapshot and restarted after. Either add `health` to that array, or run a
 `sqlite3 .backup` into the data directory as a pre-hook and let the running copy
 be captured as a bonus. The bespoke `scripts/backup.sh` in §10 is **not needed**.
 
@@ -380,13 +435,13 @@ be captured as a bonus. The bespoke `scripts/backup.sh` in §10 is **not needed*
 | §4.2(b) router priority | **NOT COVERED — define locally.** Nothing in the stack sets `priority`; three routers on one host is a new case here. Set them explicitly per §4.2(b) rather than trusting rule-length defaults. |
 | §4.2(c) no published port | **COVERED by convention.** No `ports:` on any Traefik-fronted service. Just don't add one. |
 | §4.3 rate limiting | **COVERED by `middlewares-rate-limit`**, already inside both `chain-no-auth` and `chain-authentik` at 100/s burst 50. Define nothing. |
-| §10 backup | **COVERED by `daily_home_backup.sh`**, provided data lives under `${USERDIR}/Docker/weighttracker/`. Only the SQLite quiesce step is missing. |
+| §10 backup | **COVERED by `daily_home_backup.sh`**, provided data lives under `${USERDIR}/Docker/health/`. Only the SQLite quiesce step is missing. |
 
 ### Deviations from BUILD_SPEC
 
-1. **`weighttracker`, not `voortgang`**, for every identifier — matches the
+1. **`health`, not `voortgang`**, for every identifier — matches the
    directory and the stack's naming convention.
-2. **Bind mount `${USERDIR}/Docker/weighttracker/data:/data`, not a named
+2. **Bind mount `${USERDIR}/Docker/health/data:/data`, not a named
    volume** (§9) — house convention, and it is what puts the data inside the
    existing off-site backup.
 3. **No `scripts/backup.sh`** (§10) — superseded by the existing restic job.

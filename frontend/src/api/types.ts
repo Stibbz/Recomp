@@ -49,6 +49,90 @@ export interface DailyLog {
   calories_source: string | null;
 }
 
+export interface Checkpoint {
+  id: number;
+  goal_id: number;
+  week_number: number;
+  is_major: boolean;
+  target_weight_kg: number | null;
+  target_bodyfat_pct: number | null;
+  visual_goal_text: string | null;
+}
+
+/** Implied by the checkpoints, never stored — see BUILD_SPEC §3.5. */
+export interface Segment {
+  start_week: number;
+  end_week: number;
+  start_weight_kg: number;
+  end_weight_kg: number;
+  weekly_rate: number;
+}
+
+export interface Goal {
+  id: number;
+  start_date: string;
+  start_weight_kg: number;
+  target_weight_kg: number;
+  target_date: string;
+  start_bodyfat_pct: number | null;
+  target_bodyfat_pct: number | null;
+  notes: string | null;
+  kcal_per_kg: number;
+  tdee_rolling_weeks: number;
+  photo_interval_weeks: number;
+  major_checkpoint_interval_weeks: number;
+  is_active: boolean;
+  ended_at: string | null;
+  checkpoints: Checkpoint[];
+  segments: Segment[];
+}
+
+export interface TrendPoint {
+  date: string;
+  raw: number | null;
+  trend: number | null;
+  goal: number | null;
+  week: number;
+}
+
+export interface Trend {
+  start_date: string | null;
+  goal_id: number | null;
+  points: TrendPoint[];
+}
+
+export interface CheckpointProgress {
+  checkpoint: Checkpoint;
+  date: string;
+  target_weight_kg: number | null;
+  trend_at_week: number | null;
+  reached: boolean | null;
+  is_past: boolean;
+}
+
+export interface Note {
+  date: string;
+  text: string;
+}
+
+export interface Summary {
+  as_of: string;
+  logging_streak: number;
+  trend_now: number | null;
+  direction: "down" | "steady" | "up";
+  direction_delta_kg: number | null;
+  direction_text: string;
+  progress_pct: number | null;
+  personal_best: boolean;
+  pace: "ahead" | "on_pace" | "behind";
+  pace_delta_kg: number | null;
+  pace_text: string;
+  consistency: number | null;
+  current_week: number | null;
+  checkpoints: CheckpointProgress[];
+  notes: Note[];
+}
+
 export interface IngestToken {
   id: number;
   label: string | null;

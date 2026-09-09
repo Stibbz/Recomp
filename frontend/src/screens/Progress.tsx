@@ -1,29 +1,28 @@
-import type { DailyLog, Me } from "../api/types";
+import type { DailyLog, Goal, Summary, Trend } from "../api/types";
 import { Sparkline } from "../components/charts/Sparkline";
-import { Card, Empty, NavBar, Row, Section, fmt } from "../components/ui";
+import { TrendChart } from "../components/charts/TrendChart";
+import { Card, Empty, Meter, NavBar, Row, Section, fmt } from "../components/ui";
 
-/** Trailing simple mean, mirroring services/trend.py: a 7-day window needing at
- *  least 3 readings, so the line breaks over a gap rather than inventing one. */
-function trendAt(index: number, weights: (number | null)[]): number | null {
-  const window = weights
-    .slice(Math.max(0, index - 6), index + 1)
-    .filter((v): v is number => v !== null);
-  if (window.length < 3) return null;
-  return window.reduce((a, b) => a + b, 0) / window.length;
-}
+/* Every number on this screen comes from the server (§3.6). The trend, the goal
+ * line and the metrics derived from them are one set of rules, and a second
+ * implementation here would eventually disagree with the first. */
 
-export function ProgressScreen({ me, days }: { me: Me; days: DailyLog[] }) {
-  const weights = days.map((d) => d.weight_kg);
-  const trend = weights.map((_, i) => trendAt(i, weights));
-
-  const latestTrend = [...trend].reverse().find((v) => v !== null) ?? null;
-  const weekAgoIndex = trend.length - 8;
-  const priorTrend = weekAgoIndex >= 0 ? trend[weekAgoIndex] : null;
-  const delta =
-    latestTrend !== null && priorTrend !== null ? latestTrend - priorTrend : null;
-
+export function ProgressScreen({
+  goal,
+  days,
+  summary,
+  trend,
+}: {
+  goal: Goal | null;
+  days: DailyLog[];
+  summary: Summary | null;
+  trend: Trend | null;
+}) {
+  const points = trend?.points ?? [];
+  const hasGoalLine = points.some((p) => p.goal !== null);
+  const losing = goal ? goal.target_weight_kg < goal.start_weight_kg : true;
   const withWeight = days.filter((d) => d.weight_kg !== null).length;
-  const streak = countStreak(days);
+  const trendNow = summary?.trend_now ?? null;
 
   return (
     <>
@@ -31,7 +30,7 @@ export function ProgressScreen({ me, days }: { me: Me; days: DailyLog[] }) {
 
       <Section>
         <Card>
-          {latestTrend === null ? (
+          {trendNow === null ? (
             <Empty title="Building your trend">
               {withWeight === 0
                 ? "No weigh-ins yet."
@@ -43,28 +42,83 @@ export function ProgressScreen({ me, days }: { me: Me; days: DailyLog[] }) {
             <>
               <div className="headline">
                 <div className="value num">
-                  {latestTrend.toFixed(1)}
+                  {trendNow.toFixed(1)}
                   <span className="unit">kg trend</span>
                 </div>
                 <div className="caption">
-                  {delta === null
-                    ? "Not enough history for a weekly comparison yet"
-                    : describe(delta)}
+                  {summary?.direction_text}
+                  {summary?.personal_best ? " · a new low" : ""}
                 </div>
               </div>
-              <Sparkline values={trend} />
+              {hasGoalLine ? (
+                <>
+                  <TrendChart points={points} losing={losing} />
+                  <div className="chart-legend">
+                    <span>
+                      <i className="swatch swatch-trend" /> trend
+                    </span>
+                    <span>
+                      <i className="swatch swatch-goal" /> goal line
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <Sparkline values={points.map((p) => p.trend)} />
+              )}
             </>
           )}
         </Card>
       </Section>
+
+      {summary && goal ? (
+        <Section title="Against the plan">
+          <Card>
+            <Row
+              label="Pace"
+              sub={summary.pace_text}
+              value={
+                summary.pace_delta_kg === null
+                  ? "—"
+                  : `${summary.pace_delta_kg > 0 ? "+" : ""}${summary.pace_delta_kg.toFixed(1)} kg`
+              }
+            />
+            {summary.progress_pct !== null ? (
+              <div className="row">
+                <div className="row-label">
+                  Progress toward target
+                  <span className="row-sub">
+                    {fmt.kg(goal.start_weight_kg)} → {fmt.kg(goal.target_weight_kg)}
+                  </span>
+                </div>
+                <div className="row-value num">
+                  {Math.round(summary.progress_pct)}%
+                </div>
+              </div>
+            ) : null}
+            {summary.progress_pct !== null ? (
+              <div className="pad">
+                <Meter have={summary.progress_pct} need={100} />
+              </div>
+            ) : null}
+          </Card>
+        </Section>
+      ) : null}
 
       <Section title="Consistency">
         <Card>
           <Row
             label="Logging streak"
             sub="Consecutive days with calories logged"
-            value={`${streak} ${streak === 1 ? "day" : "days"}`}
+            value={`${summary?.logging_streak ?? 0} ${
+              summary?.logging_streak === 1 ? "day" : "days"
+            }`}
           />
+          {summary?.consistency != null ? (
+            <Row
+              label="Days logged since starting"
+              value={`${Math.round(summary.consistency * 100)}%`}
+            />
+          ) : null}
           <Row label="Days with a weigh-in" value={withWeight} />
           <Row label="Days recorded" value={days.length} />
         </Card>
@@ -101,7 +155,7 @@ export function ProgressScreen({ me, days }: { me: Me; days: DailyLog[] }) {
         </Card>
       </Section>
 
-      {me.active_goal === null ? (
+      {goal === null ? (
         <Section>
           <Card>
             <Empty title="No goal set">
@@ -113,28 +167,4 @@ export function ProgressScreen({ me, days }: { me: Me; days: DailyLog[] }) {
       ) : null}
     </>
   );
-}
-
-function describe(delta: number): string {
-  if (delta < -0.15) return `Down ${Math.abs(delta).toFixed(1)}kg this week`;
-  if (delta > 0.15) return `Up ${delta.toFixed(1)}kg this week`;
-  return "Holding steady";
-}
-
-/** Consecutive days ending today (or yesterday) that carry calories. Keys on
- *  calories because weight arrives by itself once ingest is automated. */
-function countStreak(days: DailyLog[]): number {
-  const logged = new Set(
-    days.filter((d) => d.calories !== null).map((d) => d.date),
-  );
-  const cursor = new Date();
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
-  if (!logged.has(iso(cursor))) cursor.setDate(cursor.getDate() - 1);
-
-  let streak = 0;
-  while (logged.has(iso(cursor))) {
-    streak += 1;
-    cursor.setDate(cursor.getDate() - 1);
-  }
-  return streak;
 }

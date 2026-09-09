@@ -153,6 +153,155 @@ main {
   padding: 16px;
 }
 
+/* ---------- form rows ---------- */
+
+/* Inputs sit inside the same grouped list as everything else, so a goal reads
+   as the same object whether you are looking at it or editing it. */
+
+.row-field {
+  cursor: text;
+}
+
+.row-input {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.row-input .row-sub {
+  display: inline;
+  margin: 0;
+}
+
+.row-form {
+  display: block;
+}
+
+.field-grid {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.field-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.field-grid label span {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+input[type="text"],
+input[type="date"],
+input[type="number"] {
+  width: 100%;
+  min-height: 44px;
+  border: 0.5px solid var(--separator);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  padding: 8px 10px;
+}
+
+.row-field input {
+  text-align: right;
+  border: 0;
+  background: none;
+  min-height: 22px;
+  padding: 0;
+  width: auto;
+  max-width: 10rem;
+}
+
+.row-form input[type="text"] {
+  margin-top: 10px;
+}
+
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.btn-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.btn-row .btn {
+  flex: 1;
+}
+
+/* ---------- chips ---------- */
+
+.chip-row {
+  display: flex;
+  gap: 8px;
+}
+
+.chip {
+  flex: 1;
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.chip[aria-pressed="true"] {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 590;
+}
+
+.chip:active {
+  opacity: 0.6;
+}
+
+/* ---------- rate readout ---------- */
+
+/* The colour is a nudge toward the durable band, so it has to sit right beside
+   the number it describes -- and the label repeats it in words, because colour
+   alone would say nothing to a reader who cannot separate green from amber. */
+
+.rate {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 590;
+}
+
+.rate-label {
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+.row-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.row-meta .row-sub {
+  display: inline;
+  margin: 0;
+}
+
 /* ---------- headline ---------- */
 
 .headline {
@@ -423,6 +572,18 @@ textarea:focus-visible,
   height: 3px;
   border-radius: 2px;
   display: inline-block;
+}
+
+.swatch-trend {
+  background: var(--accent);
+}
+
+/* Matches the chart's dashed goal line rather than approximating it with a
+   solid bar. */
+.swatch-goal {
+  height: 0;
+  border-top: 1px dashed var(--text-2);
+  border-radius: 0;
 }
 
 .note {

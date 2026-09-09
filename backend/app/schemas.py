@@ -3,7 +3,9 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from .services.healthexport import WEIGHT_MAX_KG, WEIGHT_MIN_KG
 
 THEMES = ("system", "light", "dark")
 
@@ -115,6 +117,166 @@ class TdeeOut(BaseModel):
     need: int
     kcal_per_kg: float
     weeks: list[WeeklyTdeeOut]
+
+
+class CheckpointOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    goal_id: int
+    week_number: int
+    is_major: bool
+    target_weight_kg: float | None = None
+    target_bodyfat_pct: float | None = None
+    visual_goal_text: str | None = None
+
+
+class CheckpointIn(BaseModel):
+    """Week 0 is the goal's own start anchor, so a checkpoint cannot sit there."""
+
+    week_number: int = Field(ge=1, le=520)
+    is_major: bool = False
+    target_weight_kg: float | None = Field(
+        default=None, ge=WEIGHT_MIN_KG, le=WEIGHT_MAX_KG
+    )
+    target_bodyfat_pct: float | None = Field(default=None, ge=1, le=70)
+    visual_goal_text: str | None = Field(default=None, max_length=400)
+
+
+class CheckpointPatch(BaseModel):
+    week_number: int | None = Field(default=None, ge=1, le=520)
+    is_major: bool | None = None
+    target_weight_kg: float | None = Field(
+        default=None, ge=WEIGHT_MIN_KG, le=WEIGHT_MAX_KG
+    )
+    target_bodyfat_pct: float | None = Field(default=None, ge=1, le=70)
+    visual_goal_text: str | None = Field(default=None, max_length=400)
+
+
+class SegmentOut(BaseModel):
+    """The rate is derived from the anchors, never stored -- see §3.5."""
+
+    start_week: int
+    end_week: int
+    start_weight_kg: float
+    end_weight_kg: float
+    weekly_rate: float
+
+
+class GoalOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    start_date: date
+    start_weight_kg: float
+    target_weight_kg: float
+    target_date: date
+    start_bodyfat_pct: float | None = None
+    target_bodyfat_pct: float | None = None
+    notes: str | None = None
+    kcal_per_kg: float
+    tdee_rolling_weeks: int
+    photo_interval_weeks: int
+    major_checkpoint_interval_weeks: int
+    is_active: bool
+    ended_at: datetime | None = None
+    checkpoints: list[CheckpointOut] = []
+    segments: list[SegmentOut] = []
+
+
+class GoalIn(BaseModel):
+    start_date: date
+    start_weight_kg: float = Field(ge=WEIGHT_MIN_KG, le=WEIGHT_MAX_KG)
+    target_weight_kg: float = Field(ge=WEIGHT_MIN_KG, le=WEIGHT_MAX_KG)
+    target_date: date
+    start_bodyfat_pct: float | None = Field(default=None, ge=1, le=70)
+    target_bodyfat_pct: float | None = Field(default=None, ge=1, le=70)
+    notes: str | None = Field(default=None, max_length=2000)
+    kcal_per_kg: float = Field(default=7700, ge=1000, le=15000)
+    tdee_rolling_weeks: int = Field(default=6, ge=2, le=26)
+    photo_interval_weeks: int = Field(default=4, ge=1, le=52)
+    major_checkpoint_interval_weeks: int = Field(default=14, ge=1, le=104)
+
+    @model_validator(mode="after")
+    def target_must_follow_start(self) -> GoalIn:
+        if self.target_date <= self.start_date:
+            raise ValueError("target_date must be after start_date")
+        return self
+
+
+class GoalPatch(BaseModel):
+    """Everything stays editable after setup -- a start weight typed from memory
+    on day one should not be permanent."""
+
+    start_date: date | None = None
+    start_weight_kg: float | None = Field(
+        default=None, ge=WEIGHT_MIN_KG, le=WEIGHT_MAX_KG
+    )
+    target_weight_kg: float | None = Field(
+        default=None, ge=WEIGHT_MIN_KG, le=WEIGHT_MAX_KG
+    )
+    target_date: date | None = None
+    start_bodyfat_pct: float | None = Field(default=None, ge=1, le=70)
+    target_bodyfat_pct: float | None = Field(default=None, ge=1, le=70)
+    notes: str | None = Field(default=None, max_length=2000)
+    kcal_per_kg: float | None = Field(default=None, ge=1000, le=15000)
+    tdee_rolling_weeks: int | None = Field(default=None, ge=2, le=26)
+    photo_interval_weeks: int | None = Field(default=None, ge=1, le=52)
+    major_checkpoint_interval_weeks: int | None = Field(default=None, ge=1, le=104)
+    is_active: bool | None = None
+
+
+class TrendPointOut(BaseModel):
+    date: date
+    raw: float | None = None
+    trend: float | None = None
+    goal: float | None = None
+    week: int
+
+
+class TrendOut(BaseModel):
+    """Both series against one date axis, so the chart never has to align them
+    client-side (§7)."""
+
+    start_date: date | None = None
+    goal_id: int | None = None
+    points: list[TrendPointOut]
+
+
+class CheckpointProgressOut(BaseModel):
+    checkpoint: CheckpointOut
+    date: date
+    target_weight_kg: float | None = None
+    trend_at_week: float | None = None
+    reached: bool | None = None
+    is_past: bool
+
+
+class NoteOut(BaseModel):
+    date: date
+    text: str
+
+
+class SummaryOut(BaseModel):
+    """The encouraging metrics of §3.6. Bodyfat appears in none of them."""
+
+    as_of: date
+    logging_streak: int
+    trend_now: float | None = None
+    #: down | steady | up
+    direction: str
+    direction_delta_kg: float | None = None
+    direction_text: str
+    progress_pct: float | None = None
+    personal_best: bool
+    #: ahead | on_pace | behind
+    pace: str
+    pace_delta_kg: float | None = None
+    pace_text: str
+    consistency: float | None = None
+    current_week: int | None = None
+    checkpoints: list[CheckpointProgressOut] = []
+    notes: list[NoteOut] = []
 
 
 class IngestStatusOut(BaseModel):

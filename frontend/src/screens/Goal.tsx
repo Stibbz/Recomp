@@ -1,14 +1,33 @@
-import type { Me } from "../api/types";
+import { useState } from "react";
+import type { Goal, Summary } from "../api/types";
+import { GoalForm } from "../components/GoalForm";
 import { Card, Empty, NavBar, Row, Section, fmt } from "../components/ui";
 
 export function GoalScreen({
-  me,
+  goal,
+  summary,
   onSettings,
+  onReload,
 }: {
-  me: Me;
+  goal: Goal | null;
+  summary: Summary | null;
   onSettings: () => void;
+  onReload: () => void;
 }) {
-  const goal = me.active_goal;
+  const [editing, setEditing] = useState(false);
+
+  if (editing) {
+    return (
+      <GoalForm
+        goal={goal}
+        onCancel={() => setEditing(false)}
+        onDone={() => {
+          setEditing(false);
+          onReload();
+        }}
+      />
+    );
+  }
 
   return (
     <>
@@ -34,35 +53,112 @@ export function GoalScreen({
         }
       />
 
-      <Section>
-        <Card>
-          {goal === null ? (
-            <Empty title="No goal yet">
-              A goal is a start weight and date, a target, and the checkpoints in
-              between. The chart draws its line through your own checkpoints
-              rather than a fixed weekly rate, so the targets you set are the
-              ones it holds you to.
-            </Empty>
-          ) : (
-            <>
+      {goal === null ? (
+        <>
+          <Section>
+            <Card>
+              <Empty title="No goal yet">
+                A goal is a start weight and date, a target, and the checkpoints
+                in between. The chart draws its line through your own
+                checkpoints rather than a fixed weekly rate, so the targets you
+                set are the ones it holds you to.
+              </Empty>
+            </Card>
+          </Section>
+          <Section>
+            <button className="btn" type="button" onClick={() => setEditing(true)}>
+              Set a goal
+            </button>
+          </Section>
+        </>
+      ) : (
+        <>
+          <Section>
+            <Card>
               <Row label="Started" value={fmt.date(goal.start_date)} />
               <Row label="Start weight" value={fmt.kg(goal.start_weight_kg)} />
               <Row label="Target" value={fmt.kg(goal.target_weight_kg)} />
               <Row label="Target date" value={fmt.date(goal.target_date)} />
-            </>
-          )}
-        </Card>
-      </Section>
+              {summary !== null && summary.current_week !== null ? (
+                <Row
+                  label="Now"
+                  sub={
+                    summary.current_week < 0
+                      ? `Starts ${fmt.date(goal.start_date)}`
+                      : summary.pace_text
+                  }
+                  value={
+                    summary.current_week < 0
+                      ? "Not started"
+                      : `Week ${summary.current_week}`
+                  }
+                />
+              ) : null}
+            </Card>
+          </Section>
 
-      {goal === null ? (
-        <Section>
-          <p className="note">
-            The goal editor arrives next. Everything about a goal stays editable
-            afterwards — start weight, targets and dates — so nothing has to be
-            right first time.
-          </p>
-        </Section>
-      ) : null}
+          <Section title="Checkpoints">
+            <Card>
+              {goal.checkpoints.length === 0 ? (
+                <Empty title="No checkpoints">
+                  Without them the line runs straight from start to target. Add
+                  a few and it bends to follow the targets you actually set.
+                </Empty>
+              ) : (
+                (summary?.checkpoints ?? []).map((c) => (
+                  <Row
+                    key={c.checkpoint.id}
+                    label={`Week ${c.checkpoint.week_number}`}
+                    sub={
+                      c.checkpoint.visual_goal_text ??
+                      (c.is_past
+                        ? `Trend was ${fmt.kg(c.trend_at_week)}`
+                        : fmt.date(c.date))
+                    }
+                    value={
+                      <>
+                        {fmt.kg(c.target_weight_kg)}
+                        {c.reached === true ? (
+                          <span className="row-sub">reached</span>
+                        ) : null}
+                      </>
+                    }
+                  />
+                ))
+              )}
+            </Card>
+            {goal.segments.length > 1 ? (
+              <p className="note">
+                {goal.segments
+                  .map((s) => `${(s.weekly_rate * 100).toFixed(2)}%`)
+                  .join(" → ")}{" "}
+                a week — the taper your checkpoints imply, not a rate anyone
+                typed in.
+              </p>
+            ) : null}
+          </Section>
+
+          {summary && summary.notes.length > 0 ? (
+            <Section title="Notes">
+              <Card>
+                {summary.notes.map((n) => (
+                  <Row key={n.date} label={n.text} sub={fmt.date(n.date)} />
+                ))}
+              </Card>
+            </Section>
+          ) : null}
+
+          <Section>
+            <button
+              className="btn btn-quiet"
+              type="button"
+              onClick={() => setEditing(true)}
+            >
+              Edit goal
+            </button>
+          </Section>
+        </>
+      )}
     </>
   );
 }

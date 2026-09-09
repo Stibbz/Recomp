@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, SessionExpired } from "./api/client";
-import type { DailyLog, IngestStatus, Me, Tdee } from "./api/types";
+import type {
+  DailyLog,
+  Goal,
+  IngestStatus,
+  Me,
+  Summary,
+  Tdee,
+  Trend,
+} from "./api/types";
 import { GoalScreen } from "./screens/Goal";
 import { ProgressScreen } from "./screens/Progress";
 import { SettingsScreen } from "./screens/Settings";
@@ -13,6 +21,9 @@ interface Data {
   tdee: Tdee;
   days: DailyLog[];
   status: IngestStatus | null;
+  goals: Goal[];
+  trend: Trend;
+  summary: Summary;
 }
 
 export default function App() {
@@ -23,13 +34,16 @@ export default function App() {
 
   const load = useCallback(async () => {
     try {
-      const [me, tdee, days, status] = await Promise.all([
+      const [me, tdee, days, status, goals, trend, summary] = await Promise.all([
         api.get<Me>("/api/me"),
         api.get<Tdee>("/api/metrics/tdee"),
         api.get<DailyLog[]>("/api/daily"),
         api.get<IngestStatus>("/api/me/ingest-status"),
+        api.get<Goal[]>("/api/goals"),
+        api.get<Trend>("/api/metrics/trend"),
+        api.get<Summary>("/api/metrics/summary"),
       ]);
-      setData({ me, tdee, days, status });
+      setData({ me, tdee, days, status, goals, trend, summary });
       setError(null);
     } catch (err) {
       // SessionExpired has already triggered a reload to Authentik.
@@ -93,11 +107,18 @@ export default function App() {
     );
   }
 
+  const activeGoal = data.goals.find((g) => g.is_active) ?? null;
+
   return (
     <div className="app">
       <main>
         {tab === "progress" ? (
-          <ProgressScreen me={data.me} days={data.days} />
+          <ProgressScreen
+            goal={activeGoal}
+            days={data.days}
+            summary={data.summary}
+            trend={data.trend}
+          />
         ) : null}
         {tab === "tdee" ? (
           <TdeeScreen
@@ -107,7 +128,12 @@ export default function App() {
           />
         ) : null}
         {tab === "goal" ? (
-          <GoalScreen me={data.me} onSettings={() => setSettings(true)} />
+          <GoalScreen
+            goal={activeGoal}
+            summary={data.summary}
+            onSettings={() => setSettings(true)}
+            onReload={() => void load()}
+          />
         ) : null}
       </main>
 

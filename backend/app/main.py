@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse
 
 from .config import get_settings
-from .routers import daily, ingest, me, metrics
+from .routers import daily, goals, ingest, me, metrics
 
 
 PLACEHOLDER_HTML = """<!doctype html>
@@ -65,6 +65,7 @@ def create_app() -> FastAPI:
     app.include_router(ingest.router)
     app.include_router(me.router)
     app.include_router(daily.router)
+    app.include_router(goals.router)
     app.include_router(metrics.router)
 
     # Further routers land here as later phases arrive; the SPA catch-all must
