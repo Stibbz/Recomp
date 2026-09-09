@@ -1,0 +1,10 @@
+# Keeping these out of the build context matters: node_modules and .venv are
+# hundreds of megabytes, and data/ holds the live database and the photos.
+data/
+**/node_modules/
+**/.venv/
+**/__pycache__/
+**/*.pyc
+frontend/dist/
+*.md
+.gitignore

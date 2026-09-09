@@ -1,0 +1,67 @@
+services:
+  health:
+    container_name: health
+    build: .
+    restart: unless-stopped
+    # The image builds a non-root `app` user (uid 10001), but the bind mount
+    # below is owned by $USERDIR's user. Running as PUID:PGID -- the convention
+    # authentik and navidrome already use -- keeps the container non-root and
+    # the data directory writable without a root-owned chown.
+    user: ${PUID}:${PGID}
+    networks:
+      - external
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: $TZ
+      DATABASE_URL: sqlite+aiosqlite:////data/app.db
+      PHOTO_ROOT: /data/photos
+      STATIC_ROOT: /app/static
+      # Safe only because there is no `ports:` block below and the identity
+      # headers are stripped before forward-auth. Do not set this true anywhere
+      # the container is directly reachable.
+      TRUST_AUTH_HEADERS: "true"
+    volumes:
+      # A bind mount, not a named volume: this path sits inside $USERDIR, which
+      # Scripts/restic/daily_home_backup.sh already backs up to Proton Drive.
+      - ${USERDIR}/Docker/health/data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/healthz || exit 1"]
+      interval: 30s
+      retries: 5
+      start_period: 30s
+      timeout: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "3"
+    labels:
+      - "traefik.enable=true"
+
+      # Ingest: bearer-token auth in the app, so no forward-auth. Highest
+      # priority -- Health Auto Export cannot complete an SSO flow.
+      - "traefik.http.routers.health-ingest.entrypoints=websecure"
+      - "traefik.http.routers.health-ingest.rule=Host(`health.$DOMAINNAME_CLOUD_SERVER`) && PathPrefix(`/api/ingest`)"
+      - "traefik.http.routers.health-ingest.priority=100"
+      - "traefik.http.routers.health-ingest.middlewares=chain-no-auth@file"
+      - "traefik.http.routers.health-ingest.service=health-svc"
+
+      # PWA shell assets, unauthenticated so Add to Home Screen picks up the
+      # real icon and title instead of a generic one. No data is served here.
+      - "traefik.http.routers.health-public.entrypoints=websecure"
+      - "traefik.http.routers.health-public.rule=Host(`health.$DOMAINNAME_CLOUD_SERVER`) && (Path(`/manifest.webmanifest`) || PathPrefix(`/icons/`))"
+      - "traefik.http.routers.health-public.priority=90"
+      - "traefik.http.routers.health-public.middlewares=chain-no-auth@file"
+      - "traefik.http.routers.health-public.service=health-svc"
+
+      # Everything else: Authentik forward-auth. Priority is explicit rather
+      # than left to Traefik's rule-length default, because the failure mode of
+      # getting it wrong is "the entire UI is exposed unauthenticated".
+      - "traefik.http.routers.health-ui.entrypoints=websecure"
+      - "traefik.http.routers.health-ui.rule=Host(`health.$DOMAINNAME_CLOUD_SERVER`)"
+      - "traefik.http.routers.health-ui.priority=1"
+      - "traefik.http.routers.health-ui.middlewares=chain-authentik@file"
+      - "traefik.http.routers.health-ui.service=health-svc"
+
+      - "traefik.http.services.health-svc.loadbalancer.server.port=8000"

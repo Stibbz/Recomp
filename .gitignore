@@ -1,0 +1,43 @@
+# Ignore everything by default (house convention -- see evtrip/.gitignore)
+*
+
+!.gitignore
+!docker-compose.*
+!Dockerfile
+!.dockerignore
+!*.md
+
+# Backend source, but never its data, venv or caches
+!backend/
+backend/*
+!backend/pyproject.toml
+!backend/uv.lock
+!backend/alembic.ini
+!backend/app/
+!backend/app/**
+!backend/alembic/
+!backend/alembic/**
+!backend/tests/
+!backend/tests/**
+
+# Frontend source, but never node_modules or the build output
+!frontend/
+frontend/*
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/tsconfig.json
+!frontend/vite.config.ts
+!frontend/index.html
+!frontend/src/
+!frontend/src/**
+!frontend/public/
+!frontend/public/**
+
+# Runtime data lives here and is backed up by daily_home_backup.sh, not git.
+data/
+**/__pycache__/
+**/*.pyc
+**/.venv/
+**/*.db
+**/*.db-wal
+**/*.db-shm

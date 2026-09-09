@@ -1,0 +1,212 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, SessionExpired } from "./api/client";
+import type { DailyLog, IngestStatus, Me, Tdee } from "./api/types";
+import { GoalScreen } from "./screens/Goal";
+import { ProgressScreen } from "./screens/Progress";
+import { SettingsScreen } from "./screens/Settings";
+import { TdeeScreen } from "./screens/Tdee";
+
+type Tab = "progress" | "tdee" | "goal";
+
+interface Data {
+  me: Me;
+  tdee: Tdee;
+  days: DailyLog[];
+  status: IngestStatus | null;
+}
+
+export default function App() {
+  const [tab, setTab] = useState<Tab>("tdee");
+  const [settings, setSettings] = useState(false);
+  const [data, setData] = useState<Data | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const [me, tdee, days, status] = await Promise.all([
+        api.get<Me>("/api/me"),
+        api.get<Tdee>("/api/metrics/tdee"),
+        api.get<DailyLog[]>("/api/daily"),
+        api.get<IngestStatus>("/api/me/ingest-status"),
+      ]);
+      setData({ me, tdee, days, status });
+      setError(null);
+    } catch (err) {
+      // SessionExpired has already triggered a reload to Authentik.
+      if (err instanceof SessionExpired) return;
+      setError(err instanceof Error ? err.message : "Something went wrong");
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    const theme = data?.me.theme_pref;
+    const root = document.documentElement;
+    if (theme === "light" || theme === "dark") {
+      root.setAttribute("data-theme", theme);
+    } else {
+      root.removeAttribute("data-theme");
+    }
+  }, [data?.me.theme_pref]);
+
+  if (error) {
+    return (
+      <div className="app">
+        <div className="empty" style={{ marginTop: 80 }}>
+          <strong>Could not load your data</strong>
+          {error}
+          <div style={{ marginTop: 16, padding: "0 40px" }}>
+            <button className="btn" type="button" onClick={() => void load()}>
+              Try again
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="app">
+        <div className="empty" style={{ marginTop: 80 }}>
+          Loading…
+        </div>
+      </div>
+    );
+  }
+
+  if (settings) {
+    return (
+      <div className="app">
+        <main>
+          <SettingsScreen
+            me={data.me}
+            status={data.status}
+            onClose={() => setSettings(false)}
+            onReload={() => void load()}
+          />
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app">
+      <main>
+        {tab === "progress" ? (
+          <ProgressScreen me={data.me} days={data.days} />
+        ) : null}
+        {tab === "tdee" ? (
+          <TdeeScreen
+            tdee={data.tdee}
+            status={data.status}
+            onReload={() => void load()}
+          />
+        ) : null}
+        {tab === "goal" ? (
+          <GoalScreen me={data.me} onSettings={() => setSettings(true)} />
+        ) : null}
+      </main>
+
+      <nav className="tabs">
+        <TabButton
+          id="progress"
+          label="Progress"
+          current={tab}
+          onSelect={setTab}
+          icon={
+            <path
+              d="M4 17.5 9.5 12l3.5 3.5L20 8"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            />
+          }
+        />
+        <TabButton
+          id="tdee"
+          label="TDEE"
+          current={tab}
+          onSelect={setTab}
+          icon={
+            <>
+              <circle
+                cx="12"
+                cy="13"
+                r="7.2"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                fill="none"
+              />
+              <path
+                d="M12 13V9.2"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+            </>
+          }
+        />
+        <TabButton
+          id="goal"
+          label="Goal"
+          current={tab}
+          onSelect={setTab}
+          icon={
+            <>
+              <circle
+                cx="12"
+                cy="12"
+                r="7.6"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                fill="none"
+              />
+              <circle
+                cx="12"
+                cy="12"
+                r="2.6"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                fill="none"
+              />
+            </>
+          }
+        />
+      </nav>
+    </div>
+  );
+}
+
+function TabButton({
+  id,
+  label,
+  icon,
+  current,
+  onSelect,
+}: {
+  id: Tab;
+  label: string;
+  icon: React.ReactNode;
+  current: Tab;
+  onSelect: (tab: Tab) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="tab"
+      aria-current={current === id ? "page" : undefined}
+      onClick={() => onSelect(id)}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        {icon}
+      </svg>
+      {label}
+    </button>
+  );
+}
