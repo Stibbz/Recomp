@@ -9,12 +9,13 @@ import type {
   Tdee,
   Trend,
 } from "./api/types";
+import { DataScreen } from "./screens/Data";
 import { GoalScreen } from "./screens/Goal";
 import { ProgressScreen } from "./screens/Progress";
 import { SettingsScreen } from "./screens/Settings";
 import { TdeeScreen } from "./screens/Tdee";
 
-type Tab = "progress" | "tdee" | "goal";
+type Tab = "progress" | "tdee" | "goal" | "data";
 
 interface Data {
   me: Me;
@@ -135,6 +136,9 @@ export default function App() {
             onReload={() => void load()}
           />
         ) : null}
+        {tab === "data" ? (
+          <DataScreen days={data.days} onReload={() => void load()} />
+        ) : null}
       </main>
 
       <nav className="tabs">
@@ -200,6 +204,31 @@ export default function App() {
                 stroke="currentColor"
                 strokeWidth="1.8"
                 fill="none"
+              />
+            </>
+          }
+        />
+        <TabButton
+          id="data"
+          label="Data"
+          current={tab}
+          onSelect={setTab}
+          icon={
+            <>
+              <rect
+                x="4"
+                y="4.5"
+                width="16"
+                height="15"
+                rx="2"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                fill="none"
+              />
+              <path
+                d="M4 9.5h16M9.5 9.5V19.5"
+                stroke="currentColor"
+                strokeWidth="1.8"
               />
             </>
           }

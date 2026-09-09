@@ -20,6 +20,7 @@ Specs: [`BUILD_SPEC.md`](BUILD_SPEC.md) (authoritative), [`HANDOVER.md`](HANDOVE
 | 5 — Auth boundary | Done — header identity, auto-provisioning, `/api/me`, tokens, ingest status |
 | 6 — TDEE screen | Done — React shell, tab bar, session guard, TDEE screen, chart, paste import, PWA |
 | 7 — Goals and checkpoints | Done — goal editor, checkpoints, `TrendChart`, encouraging metrics |
+| TDEE rework | Done — span-based robust estimate, trust surfacing, Data tab |
 | 8&ndash;10 | Not started — photos, second user, ops |
 
 ### Frontend
@@ -91,6 +92,47 @@ anchor above it, coloured on a gradient: grey at 0 %, green across the durable
 on the scale** (§8.1) — an ambitious plan is not an error. The wording carries
 the same meaning as the colour for anyone the hues do not reach, and the top
 band reads "faster than tends to stick" rather than anything scolding.
+
+### TDEE, and how it differs from the spreadsheet
+
+This replaces `TDEE variant with bf 3.06.xlsx` ([rescue thread][tdee-thread]).
+Same physics — `intake − Δweight × kcal/day` — and the same bodyweight × 13
+kcal/lb seed. Four deliberate departures:
+
+| | Spreadsheet | Here |
+|---|---|---|
+| Missing days | carried forward, so one weigh-in becomes seven readings | a gap is a gap; the margin reflects it |
+| Rate of change | difference of two weekly averages | Theil–Sen over every weigh-in in the window |
+| A bad reading | enters the average, then propagates into the blanks | resisted by the median, flagged for review |
+| Uncertainty | none | ± on the number, and a trust score driving the colour |
+| Excluding a day | impossible — blanking a cell triggers carry-forward | per-value toggles on the Data tab |
+
+**Do not adopt the sheet's advice to type the weekly average into skipped days.**
+It fabricates points that flatten a regression. The estimate here handles gaps
+natively; hand-imputed rows would actively make it worse. Anything backfilled
+from a sheet that was maintained that way is worth switching off.
+
+**The number appears immediately** and is honest about being worthless at first.
+On two weigh-ins a day apart it reads ~2,750 ± 400 at 0% trust, in red, captioned
+as not worth acting on. The seed carries it early; the measurement takes over
+within weeks. There is no six-week blank.
+
+**Only finished, plausible days count as intake:** date strictly before today
+(today is still being eaten) and within 800–6000 kcal. A 400 kcal day is a
+part-logged day, not a 400 kcal day.
+
+**Opening water loss is flagged, not silently absorbed.** A drastic diet change
+sheds water first, and counted as fat it implies an enormous TDEE — the failure
+every user in that thread hit and fixed by deleting their first week. Fast early
+drops are marked suspect with a one-tap exclude. The window is anchored to the
+start of *logging*, not `goal.start_date`; those routinely differ.
+
+`goal.tdee_rolling_weeks` is the **window length** (default 8), not a count of
+qualifying weeks. Eight is near the minimum of noise-plus-lag: shorter is
+jumpier, longer lags because TDEE genuinely falls as weight comes off. The sheet
+defaults to 12; its ancestor used 4.
+
+[tdee-thread]: https://www.reddit.com/r/Fitness/comments/4mhvpn/adaptive_tdee_tracking_spreadsheet_v3_rescue/
 
 ### Running the backend locally
 

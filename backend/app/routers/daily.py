@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date as Date
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Body, Depends, HTTPException, status
 from sqlalchemy import delete, select
@@ -10,10 +11,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import get_session
 from ..deps import current_user
-from ..models import DailyLog, User, utcnow
-from ..schemas import DailyLogIn, DailyLogOut, ImportOut
+from ..models import DailyLog, Goal, User, utcnow
+from ..schemas import (
+    DailyFlags,
+    DailyLogIn,
+    DailyLogOut,
+    ExcludeRange,
+    ImportOut,
+)
 from ..services.pasteimport import parse_pasted_rows
+from ..services.tdee import DailyRecord, classify_cells
 from .ingest import SOURCE_MANUAL, upsert_daily_log
+
+
+def _today() -> Date:
+    return datetime.now(timezone.utc).date()
 
 router = APIRouter(prefix="/api/daily", tags=["daily"])
 
@@ -26,14 +38,109 @@ async def list_daily(
     to: Date | None = None,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
-) -> list[DailyLog]:
+) -> list[DailyLogOut]:
+    """Every day, with each value's state attached.
+
+    The states are what the Data tab colours by, and they are computed against
+    the whole history rather than the requested slice -- "far off your trend"
+    is meaningless if the trend is only fitted to the fortnight on screen.
+    """
     query = select(DailyLog).where(DailyLog.user_id == user.id)
-    if from_ is not None:
-        query = query.where(DailyLog.date >= from_)
-    if to is not None:
-        query = query.where(DailyLog.date <= to)
-    rows = await db.scalars(query.order_by(DailyLog.date))
-    return list(rows)
+    rows = list(await db.scalars(query.order_by(DailyLog.date)))
+
+    goal = await db.scalar(
+        select(Goal).where(Goal.user_id == user.id, Goal.is_active.is_(True))
+    )
+    states = {
+        s.date: s
+        for s in classify_cells(
+            [
+                DailyRecord(
+                    date=r.date,
+                    weight_kg=r.weight_kg,
+                    calories=r.calories,
+                    weight_excluded=r.weight_excluded,
+                    calories_excluded=r.calories_excluded,
+                )
+                for r in rows
+            ],
+            _today(),
+            goal_start=goal.start_date if goal else None,
+        )
+    }
+
+    out: list[DailyLogOut] = []
+    for r in rows:
+        if from_ is not None and r.date < from_:
+            continue
+        if to is not None and r.date > to:
+            continue
+        row = DailyLogOut.model_validate(r)
+        state = states.get(r.date)
+        if state is not None:
+            row.weight_state = state.weight_state
+            row.calories_state = state.calories_state
+            row.weight_note = state.weight_note
+            row.calories_note = state.calories_note
+        out.append(row)
+    return out
+
+
+@router.patch("/{day}/flags", response_model=DailyLogOut)
+async def set_flags(
+    day: Date,
+    body: DailyFlags,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> DailyLog:
+    """Switch a value off, or back on.
+
+    Per value, not per day: a night out where the food log was abandoned is not
+    a low-intake day, but that morning's weigh-in is still good data.
+    """
+    row = await db.scalar(
+        select(DailyLog).where(DailyLog.user_id == user.id, DailyLog.date == day)
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="no such day")
+
+    for field, value in body.model_dump(exclude_unset=True).items():
+        if value is not None:
+            setattr(row, field, value)
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
+@router.post("/exclude-range", response_model=list[DailyLogOut])
+async def exclude_range(
+    body: ExcludeRange,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> list[DailyLog]:
+    """Switch off a stretch in one action.
+
+    Exists for the opening-water-weight case: a drastic diet change sheds water
+    in the first days, and read as fat that implies an enormous TDEE. It is the
+    most-reported failure of the spreadsheet this replaces, where every user
+    fixed it by deleting their first week by hand.
+    """
+    rows = list(
+        await db.scalars(
+            select(DailyLog).where(
+                DailyLog.user_id == user.id,
+                DailyLog.date >= body.from_date,
+                DailyLog.date <= body.to_date,
+            )
+        )
+    )
+    for row in rows:
+        if body.weight:
+            row.weight_excluded = True
+        if body.calories:
+            row.calories_excluded = True
+    await db.commit()
+    return rows
 
 
 @router.post("", response_model=DailyLogOut)

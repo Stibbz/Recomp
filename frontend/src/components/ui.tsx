@@ -97,8 +97,17 @@ export function Empty({
   );
 }
 
-/** Progress toward a count, e.g. good weeks collected so far. */
-export function Meter({ have, need }: { have: number; need: number }) {
+/** Progress toward a count, or -- with `color` -- how far a value has come
+ *  along a scale, as the TDEE trust bar does. */
+export function Meter({
+  have,
+  need,
+  color,
+}: {
+  have: number;
+  need: number;
+  color?: string;
+}) {
   const pct = need > 0 ? Math.min(100, (have / need) * 100) : 0;
   return (
     <div
@@ -108,7 +117,7 @@ export function Meter({ have, need }: { have: number; need: number }) {
       aria-valuemin={0}
       aria-valuemax={need}
     >
-      <span style={{ width: `${pct}%` }} />
+      <span style={{ width: `${pct}%`, background: color }} />
     </div>
   );
 }

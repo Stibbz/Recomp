@@ -600,3 +600,138 @@ textarea:focus-visible,
     transition: none !important;
   }
 }
+
+/* ---------- trust ---------- */
+
+.trust-label {
+  margin: 8px 0 4px;
+  font-size: 13px;
+  font-weight: 590;
+}
+
+/* ---------- data table ---------- */
+
+.data-row {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr 1fr;
+  gap: 8px;
+  align-items: stretch;
+  padding: 8px 12px;
+}
+
+.data-row + .data-row {
+  border-top: 0.5px solid var(--separator);
+}
+
+.data-date {
+  align-self: center;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+/* Each value is its own 44pt target: a bad food log does not make that
+   morning's weigh-in bad, so they switch off independently. */
+.cell {
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  padding: 6px 10px;
+  border: 0.5px solid var(--separator);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cell:active {
+  opacity: 0.6;
+}
+
+.cell[disabled] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.cell-note {
+  font-size: 11px;
+  color: var(--text-2);
+  line-height: 1.25;
+}
+
+.cell-suspect {
+  border-color: var(--caution);
+  background: var(--fill-behind);
+}
+
+.cell-suspect .cell-note {
+  color: var(--caution);
+}
+
+/* Struck through rather than hidden: you can still see what the reading was,
+   which is what makes switching it back on an informed choice. */
+.cell-excluded_manual .cell-value,
+.cell-excluded_auto .cell-value {
+  text-decoration: line-through;
+  color: var(--text-2);
+}
+
+.cell-excluded_manual {
+  background: transparent;
+  border-style: dashed;
+}
+
+.cell-excluded_auto {
+  background: transparent;
+  opacity: 0.65;
+}
+
+.cell-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  margin-right: 8px;
+  vertical-align: -1px;
+  border: 0.5px solid var(--separator);
+}
+
+.cell-swatch.counted {
+  background: var(--surface-2);
+}
+
+.cell-swatch.suspect {
+  background: var(--fill-behind);
+  border-color: var(--caution);
+}
+
+.cell-swatch.excluded {
+  background: transparent;
+  border-style: dashed;
+}
+
+.legend-list p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.4;
+}
+
+.legend-list p:last-child {
+  margin-bottom: 0;
+}
+
+/* An inline action inside running banner text. */
+.link {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}

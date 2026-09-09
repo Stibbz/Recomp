@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -64,9 +64,28 @@ def as_user(username: str = USER_A) -> dict[str, str]:
     return {"X-authentik-username": username}
 
 
-def seed_week(client, week: int, *, weight: float, calories: float, days: int = 7):
+def recent_monday(weeks_back: int) -> date:
+    """A Monday in the past, relative to the clock the app reads.
+
+    The TDEE estimate only counts finished days, so tests that seed data must
+    seed it in the past -- and anchoring to a literal date would quietly stop
+    testing anything once that date rolled by.
+    """
+    today = datetime.now(timezone.utc).date()
+    return today - timedelta(days=today.weekday() + 7 * weeks_back)
+
+
+def seed_week(
+    client,
+    week: int,
+    *,
+    weight: float,
+    calories: float,
+    days: int = 7,
+    start: date | None = None,
+):
     """A full week of complete days, written through the manual endpoint."""
-    monday = MONDAY + timedelta(days=7 * week)
+    monday = (start or MONDAY) + timedelta(days=7 * week)
     for offset in range(days):
         client.post(
             "/api/daily",
@@ -221,44 +240,132 @@ def test_an_import_does_not_pin_the_day_against_later_ingest(client, sync_sessio
 # --- TDEE endpoint --------------------------------------------------------
 
 
-def test_tdee_reports_the_shortfall_before_the_window_is_full(client):
-    """ACCEPTANCE: the 'n of 6 good weeks' state, never a premature headline."""
-    seed_week(client, 0, weight=94.0, calories=2200)
-    seed_week(client, 1, weight=93.6, calories=2200)
+def test_tdee_is_reported_immediately_with_its_uncertainty(client):
+    """ACCEPTANCE: a figure from the first usable pair, never a six-week blank.
+
+    The old behaviour returned nothing until six weeks each carried five
+    complete days. What replaces the withholding is the margin and the trust
+    score, both of which say plainly how little this is worth yet.
+    """
+    base = recent_monday(2)
+    seed_week(client, 0, weight=94.0, calories=2200, start=base)
+    seed_week(client, 1, weight=93.6, calories=2200, start=base)
 
     body = client.get("/api/metrics/tdee", headers=as_user()).json()
 
-    assert body["value"] is None
-    assert body["reason"] == "insufficient_data"
-    assert body["need"] == 6
-    assert body["have"] < 6
-    assert len(body["weeks"]) == 2
-
-
-def test_tdee_produces_a_headline_once_six_good_weeks_exist(client):
-    weight = 94.0
-    for week in range(7):
-        seed_week(client, week, weight=weight, calories=2200)
-        weight -= 0.4
-
-    body = client.get("/api/metrics/tdee", headers=as_user()).json()
-
-    assert body["have"] == 6
     assert body["value"] is not None
-    assert abs(body["value"] - (2200 + 0.4 * 7700 / 7)) < 1.0
+    assert body["margin"] > 0
+    assert 0.0 <= body["trust"] <= 1.0
+    assert body["weigh_ins"] == 14
+    assert len(body["weeks"]) == 2
+    assert body["window_weeks"] == 8
 
 
-def test_low_confidence_weeks_are_listed_but_excluded(client):
-    """The weekly table is where you find out WHY a week did not count."""
-    seed_week(client, 0, weight=94.0, calories=2200)
-    seed_week(client, 1, weight=93.6, calories=2200, days=2)
+def test_tdee_tightens_as_data_accumulates(client):
+    """The convergence the screen is built to show."""
+    base = recent_monday(7)
+    seed_week(client, 0, weight=94.0, calories=2200, start=base)
+    seed_week(client, 1, weight=93.6, calories=2200, start=base)
+    early = client.get("/api/metrics/tdee", headers=as_user()).json()
 
-    weeks = client.get("/api/metrics/tdee", headers=as_user()).json()["weeks"]
+    weight = 93.2
+    for week in range(2, 7):
+        seed_week(client, week, weight=weight, calories=2200, start=base)
+        weight -= 0.4
+    later = client.get("/api/metrics/tdee", headers=as_user()).json()
+
+    assert later["margin"] < early["margin"]
+    assert later["trust"] > early["trust"]
+    assert len(later["history"]) > 1
+
+
+def test_a_thinly_logged_week_still_counts(client):
+    """It used to be discarded whole. Its weigh-ins are good data regardless of
+    how well the food was logged."""
+    base = recent_monday(2)
+    seed_week(client, 0, weight=94.0, calories=2200, start=base)
+    seed_week(client, 1, weight=93.6, calories=2200, days=2, start=base)
+
+    body = client.get("/api/metrics/tdee", headers=as_user()).json()
+    weeks = body["weeks"]
 
     assert len(weeks) == 2
-    assert weeks[1]["confidence"] == "low"
-    assert weeks[1]["tdee"] is None
+    assert weeks[1]["confidence"] == "low"  # descriptive, not a verdict
     assert weeks[1]["n_complete"] == 2
+    assert weeks[1]["tdee"] is not None
+    assert body["weigh_ins"] == 9
+
+
+def test_switching_a_value_off_removes_it_from_the_estimate(client):
+    base = recent_monday(1)
+    seed_week(client, 0, weight=94.0, calories=2200, start=base)
+    before = client.get("/api/metrics/tdee", headers=as_user()).json()
+
+    day = (base + timedelta(days=2)).isoformat()
+    response = client.patch(
+        f"/api/daily/{day}/flags", json={"calories_excluded": True}, headers=as_user()
+    )
+    after = client.get("/api/metrics/tdee", headers=as_user()).json()
+
+    assert response.status_code == 200
+    assert response.json()["calories_excluded"] is True
+    assert after["intake_days"] == before["intake_days"] - 1
+
+
+def test_an_exclusion_survives_the_phone_pushing_the_day_again(client):
+    """Exclusions are the user's, not the ingest's. A re-push must not quietly
+    switch a day back on."""
+    seed_week(client, 0, weight=94.0, calories=2200, start=recent_monday(1))
+    day = recent_monday(1) + timedelta(days=2)
+    client.patch(
+        f"/api/daily/{day.isoformat()}/flags",
+        json={"calories_excluded": True},
+        headers=as_user(),
+    )
+
+    client.post(
+        "/api/daily",
+        json={"date": day.isoformat(), "weight_kg": 94.0, "calories": 2200},
+        headers=as_user(),
+    )
+
+    rows = client.get("/api/daily", headers=as_user()).json()
+    row = next(r for r in rows if r["date"] == day.isoformat())
+    assert row["calories_excluded"] is True
+    assert row["calories_state"] == "excluded_manual"
+
+
+def test_the_daily_list_reports_each_cells_state(client):
+    client.post(
+        "/api/daily",
+        json={"date": MONDAY.isoformat(), "weight_kg": 94.0, "calories": 400},
+        headers=as_user(),
+    )
+    rows = client.get("/api/daily", headers=as_user()).json()
+
+    assert rows[0]["weight_state"] == "counted"
+    # 400 kcal is a part-logged day, not a 400 kcal day.
+    assert rows[0]["calories_state"] == "excluded_auto"
+
+
+def test_a_range_can_be_switched_off_in_one_action(client):
+    base = recent_monday(1)
+    seed_week(client, 0, weight=94.0, calories=2200, start=base)
+
+    response = client.post(
+        "/api/daily/exclude-range",
+        json={
+            "from_date": base.isoformat(),
+            "to_date": (base + timedelta(days=6)).isoformat(),
+            "weight": True,
+        },
+        headers=as_user(),
+    )
+
+    assert response.status_code == 200
+    rows = client.get("/api/daily", headers=as_user()).json()
+    assert all(r["weight_excluded"] for r in rows)
+    assert client.get("/api/metrics/tdee", headers=as_user()).json()["weigh_ins"] == 0
 
 
 def test_tdee_is_scoped_to_the_caller(client):

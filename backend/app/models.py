@@ -139,8 +139,10 @@ class Goal(Base, TimestampMixin):
     kcal_per_kg: Mapped[float] = mapped_column(
         Float, nullable=False, server_default=text("7700")
     )
+    #: Length of the trailing window the TDEE estimate fits over, in weeks --
+    #: not a count of weeks that must qualify. See services/tdee.py.
     tdee_rolling_weeks: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default=text("6")
+        Integer, nullable=False, server_default=text("8")
     )
     photo_interval_weeks: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("4")
@@ -258,6 +260,16 @@ class DailyLog(Base, TimestampMixin):
     calories: Mapped[float | None] = mapped_column(Float)
     weight_source: Mapped[str | None] = mapped_column(Text)
     calories_source: Mapped[str | None] = mapped_column(Text)
+
+    #: Switched off by hand, per value rather than per day: a restaurant night
+    #: where the food log was abandoned is not a low-intake day, but that
+    #: morning's weigh-in is still perfectly good. Ingest never writes these.
+    weight_excluded: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("0")
+    )
+    calories_excluded: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("0")
+    )
 
     __table_args__ = (
         UniqueConstraint("user_id", "date"),

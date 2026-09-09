@@ -32,14 +32,38 @@ export interface WeeklyTdee {
   interval_days: number | null;
 }
 
+export interface TdeePoint {
+  date: string;
+  value: number | null;
+  margin: number | null;
+  trust: number;
+}
+
 export interface Tdee {
   value: number | null;
+  margin: number | null;
+  trust: number;
+  measured_value: number | null;
+  measured_margin: number | null;
+  seed_value: number | null;
+  mean_calories: number | null;
+  slope_kg_per_day: number | null;
+  intake_days: number;
+  weigh_ins: number;
+  span_days: number;
+  window_weeks: number;
   reason: string | null;
-  have: number;
-  need: number;
+  water_warning: string[];
   kcal_per_kg: number;
   weeks: WeeklyTdee[];
+  history: TdeePoint[];
 }
+
+export type CellState =
+  | "counted"
+  | "suspect"
+  | "excluded_auto"
+  | "excluded_manual";
 
 export interface DailyLog {
   date: string;
@@ -47,6 +71,12 @@ export interface DailyLog {
   calories: number | null;
   weight_source: string | null;
   calories_source: string | null;
+  weight_excluded: boolean;
+  calories_excluded: boolean;
+  weight_state: CellState | null;
+  calories_state: CellState | null;
+  weight_note: string | null;
+  calories_note: string | null;
 }
 
 export interface Checkpoint {

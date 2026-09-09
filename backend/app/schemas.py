@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .services.healthexport import WEIGHT_MAX_KG, WEIGHT_MIN_KG
+from .services.tdee import DEFAULT_ROLLING_WEEKS
 
 THEMES = ("system", "light", "dark")
 
@@ -77,6 +78,30 @@ class DailyLogOut(BaseModel):
     calories: float | None = None
     weight_source: str | None = None
     calories_source: str | None = None
+    weight_excluded: bool = False
+    calories_excluded: bool = False
+    #: counted | suspect | excluded_auto | excluded_manual -- what the Data tab
+    #: colours each cell by. Computed per request, never stored.
+    weight_state: str | None = None
+    calories_state: str | None = None
+    weight_note: str | None = None
+    calories_note: str | None = None
+
+
+class DailyFlags(BaseModel):
+    """Switching a value off, per value rather than per day."""
+
+    weight_excluded: bool | None = None
+    calories_excluded: bool | None = None
+
+
+class ExcludeRange(BaseModel):
+    """The one-tap action behind the opening-water-weight warning."""
+
+    from_date: date
+    to_date: date
+    weight: bool = True
+    calories: bool = False
 
 
 class DailyLogIn(BaseModel):
@@ -108,15 +133,42 @@ class WeeklyTdeeOut(BaseModel):
     interval_days: int | None = None
 
 
-class TdeeOut(BaseModel):
-    #: Null until a full rolling window of GOOD weeks exists -- never a rolling
-    #: average computed from three noisy points presented as though reliable.
+class TdeePointOut(BaseModel):
+    date: date
     value: float | None = None
+    margin: float | None = None
+    trust: float
+
+
+class TdeeOut(BaseModel):
+    """A number from the first usable pair, with the honesty attached.
+
+    There is no longer an "insufficient data" state that withholds the figure.
+    Early on it is mostly the bodyweight seed and the margin is enormous, which
+    `trust` reports and the screen colours -- rather than six weeks of nothing.
+    """
+
+    value: float | None = None
+    #: One standard deviation of `value`, in kcal/day.
+    margin: float | None = None
+    #: 0-1. Drives the colour of the headline and the progress bar.
+    trust: float = 0.0
+    #: The measurement alone, unblended, so the seed never hides the data.
+    measured_value: float | None = None
+    measured_margin: float | None = None
+    seed_value: float | None = None
+    mean_calories: float | None = None
+    slope_kg_per_day: float | None = None
+    intake_days: int = 0
+    weigh_ins: int = 0
+    span_days: int = 0
+    window_weeks: int
     reason: str | None = None
-    have: int
-    need: int
+    #: Dates whose weigh-in looks like opening water loss rather than fat.
+    water_warning: list[date] = []
     kcal_per_kg: float
     weeks: list[WeeklyTdeeOut]
+    history: list[TdeePointOut] = []
 
 
 class CheckpointOut(BaseModel):
@@ -193,7 +245,9 @@ class GoalIn(BaseModel):
     target_bodyfat_pct: float | None = Field(default=None, ge=1, le=70)
     notes: str | None = Field(default=None, max_length=2000)
     kcal_per_kg: float = Field(default=7700, ge=1000, le=15000)
-    tdee_rolling_weeks: int = Field(default=6, ge=2, le=26)
+    #: Sourced from the service rather than restated: a literal here is always
+    #: sent on create, so it silently overrides the column default.
+    tdee_rolling_weeks: int = Field(default=DEFAULT_ROLLING_WEEKS, ge=2, le=26)
     photo_interval_weeks: int = Field(default=4, ge=1, le=52)
     major_checkpoint_interval_weeks: int = Field(default=14, ge=1, le=104)
 

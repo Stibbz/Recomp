@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import _apply_pragmas, get_session
 from app.main import create_app
-from app.models import Base, DailyLog, Goal, ProgressEntry, User
+from app.models import Base, Checkpoint, DailyLog, Goal, ProgressEntry, User
+from app.services.tdee import DEFAULT_ROLLING_WEEKS
 
 from .conftest import (
     SEED_CHECKPOINTS,
@@ -110,7 +111,9 @@ def test_a_goal_round_trips(client):
     assert body["is_active"] is True
     # Defaults come from the model, not from whatever the form happened to send.
     assert body["kcal_per_kg"] == 7700
-    assert body["tdee_rolling_weeks"] == 6
+    # The TDEE window, and it must agree with the service's own default -- a
+    # literal in the request schema would quietly beat the column default.
+    assert body["tdee_rolling_weeks"] == DEFAULT_ROLLING_WEEKS == 8
 
 
 def test_a_target_date_before_the_start_is_rejected(client):

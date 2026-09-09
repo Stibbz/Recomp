@@ -384,6 +384,33 @@ return {"value": mean(t.tdee for t in good[-goal.tdee_rolling_weeks:])}
 
 While `value` is null the TDEE screen shows the collected-so-far weeks with an explicit "not enough data yet — *n* of 6 good weeks" line and no headline number.
 
+**[CORRECTION — supersedes §3.3 and §3.4 above] The estimate is a span-based fit, and no week is ever excluded.**
+
+Both sections above were written around week-over-week deltas between buckets that pass a completeness gate. Two things are wrong with that, one of them serious.
+
+**`n_complete` gates weight and calorie data together, but they do different jobs.** Weigh-ins determine the rate of change; food logs determine intake. A day carrying a weigh-in and no food log is perfectly good slope data, and discarding it because the food log is missing throws away a whole week — three good weigh-ins lost to a rule about food logging. There was never a reason to couple them.
+
+**Nothing appears for six weeks.** The gate cannot distinguish "no data" from "data that has not yet earned confidence", so it withholds rather than qualifies.
+
+Both are replaced by:
+
+```
+TDEE = mean_intake − slope_kg_per_day × kcal_per_kg
+```
+
+- `slope` — **Theil–Sen** (median of pairwise slopes) over every weigh-in in a trailing window. Robust: one bad reading has enormous leverage in a least-squares fit and can move TDEE by hundreds of kcal, while the median barely notices. Identical to least squares at two points.
+- `mean_intake` — over complete, plausible, non-excluded days: date strictly before today (today is still being eaten), calories within `WARN_CALORIES_LOW`–`WARN_CALORIES_HIGH`.
+- `margin` — `sqrt((σ/√Sxx × kcal_per_kg)² + se_intake²) × inflation`, with σ from the MAD of residuals (floored at 0.1 kg — a scale quantises, so residuals below that are rounding, not precision) and `inflation = √((1+ρ)/(1−ρ))` from the lag-1 autocorrelation of consecutive-day residuals. Weigh-ins are **not** independent — water retention persists for days — so without the inflation the margin reads too tight and the trust bar fills about a week early.
+- `value` — the measurement blended with a **seed** of `bodyweight × 28.66 kcal/kg` (13 kcal/lb) at prior SD 400, weighted by precision. Early on the seed carries the number; within weeks the measurement takes over, with no discontinuity.
+
+`goal.tdee_rolling_weeks` changes meaning: it is now the **window length** (default 8), not a count of qualifying weeks. Eight sits near the minimum of noise-plus-lag — shorter is jumpier, longer lags because TDEE genuinely falls as weight comes off.
+
+`confidence` survives on the weekly buckets as a **descriptive** coverage label. It gates nothing, and the weekly figures are diagnostic only.
+
+**Provenance.** The physics matches `TDEE variant with bf 3.06.xlsx`, the spreadsheet this replaces, including its 3500 kcal/lb constant and its bodyweight × 13 seed. What that sheet does and we deliberately do not: it fills missing days by **carrying the last reading forward** (`AM:AR`), so one weigh-in becomes seven identical readings wearing the precision of seven measurements, and its author's own guidance is to hand-impute the weekly average into skipped days. It has no completeness gate of any kind — confirming ours was never in the source design. A gap here is simply a gap, and the margin reflects it.
+
+**Opening water loss.** A drastic diet change sheds water first, and counted as fat that implies an enormous TDEE — the most-reported failure of the source spreadsheet, whose users all fixed it by deleting their first week by hand. Weigh-ins within 14 days of the start of logging implying more than 1%/week loss are marked suspect with a one-tap exclude. Flagged and surfaced, never auto-excluded. The anchor is the *start of logging*, not `goal.start_date`: a goal set to begin next Monday does not stop the scale moving this week.
+
 ### 3.5 Goal line — piecewise geometric through checkpoints
 
 Anchors, sorted by week:
@@ -758,8 +785,11 @@ Type: `-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif`. Sc
 
 Bottom tab bar, three tabs: **Progress** / **TDEE** / **Goal**. Settings via a gear in the Goal screen's nav bar, not a fourth tab.
 
+**[CORRECTION] Four tabs: Progress / TDEE / Goal / Data.** Settings stays behind the gear. The Data tab exists because the estimate reads whatever is logged, so a night out where the food log was abandoned lands as a genuinely low-intake day and drags TDEE down with no visible symptom. No heuristic fixes that — only the person who was there can say "that one is not a measurement". Every value is a toggle, **per value rather than per day**: a bad food log does not make that morning's weigh-in bad. Cells read as counted / counted-but-suspect / not counted, and suspect data still counts.
+
 - **Progress** — trend+goal chart, encouraging-metrics summary, entry timeline, compare view entry point.
-- **TDEE** — headline (or the "n of 6 good weeks" state), weekly table with confidence dots, raw-vs-rolling chart, paste-import behind a "Add past data" disclosure.
+- **TDEE** — headline coloured by trust with its ± beneath, a trust bar and a plain-language hint, the convergence chart (estimate over time with its margin as a band), weekly coverage table with confidence dots, paste-import behind a "Add past data" disclosure. *(Supersedes the "n of 6 good weeks" state and the raw-vs-rolling chart named in the original text.)*
+- **Data** — every day, every value, each one a toggle. See the §8.2 correction.
 - **Goal** — active goal, checkpoint list with progress against each, notes timeline.
 
 Charts are hand-written SVG components with a `viewBox` and no fixed pixel width. Three are needed: `TrendChart` (dual line + fill), `TdeeChart` (raw thin + rolling bold), `Sparkline`. Roughly 150 lines each; a chart library is 100KB+ gzipped to draw four polylines and would fight the type and colour system on every axis label.
@@ -894,7 +924,7 @@ Register the app in Authentik following the house pattern. Add the router labels
 
 **Phase 6 — TDEE screen**
 React app, tab bar, API client wrapper with the redirect guard, TDEE screen, `TdeeChart`, paste import.
-✅ Real ingested data renders; the "n of 6 good weeks" state shows rather than a premature headline number.
+✅ Real ingested data renders; the headline appears from the first usable pair, coloured red at zero trust and captioned as not yet worth acting on. *(Replaces the original "n of 6 good weeks" gate — see the §3.4 correction.)*
 ✅ Expiring the Authentik session mid-use triggers a clean reload to login, not a blank screen.
 
 **Phase 7 — Goals, checkpoints, trend chart**

@@ -23,6 +23,7 @@ from ..schemas import (
     NoteOut,
     SummaryOut,
     TdeeOut,
+    TdeePointOut,
     TrendOut,
     TrendPointOut,
     WeeklyTdeeOut,
@@ -34,7 +35,9 @@ from ..services.tdee import (
     DEFAULT_ROLLING_WEEKS,
     DailyRecord,
     bucket_daily_logs,
-    headline_tdee,
+    classify_cells,
+    estimate_history,
+    estimate_tdee,
     weekly_tdee_series,
 )
 from ..services.trend import trend_series, weights_by_date
@@ -47,7 +50,13 @@ async def _records(db: AsyncSession, user: User) -> list[DailyRecord]:
         select(DailyLog).where(DailyLog.user_id == user.id).order_by(DailyLog.date)
     )
     return [
-        DailyRecord(date=r.date, weight_kg=r.weight_kg, calories=r.calories)
+        DailyRecord(
+            date=r.date,
+            weight_kg=r.weight_kg,
+            calories=r.calories,
+            weight_excluded=r.weight_excluded,
+            calories_excluded=r.calories_excluded,
+        )
         for r in rows
     ]
 
@@ -84,10 +93,39 @@ async def read_tdee(
     goal = await _active_goal(db, user)
     kcal_per_kg = goal.kcal_per_kg if goal else DEFAULT_KCAL_PER_KG
     rolling_weeks = goal.tdee_rolling_weeks if goal else DEFAULT_ROLLING_WEEKS
+    today = _today()
 
-    buckets = bucket_daily_logs(await _records(db, user))
+    records = await _records(db, user)
+    # The seed follows current weight, so it stays a sensible anchor as the
+    # journey progresses rather than pinning to where it started.
+    latest_weight = next(
+        (r.weight_kg for r in reversed(records) if r.weight_kg is not None), None
+    )
+    seed_weight = latest_weight or (goal.start_weight_kg if goal else None)
+
+    estimate = estimate_tdee(
+        records,
+        today,
+        kcal_per_kg=kcal_per_kg,
+        window_days=rolling_weeks * 7,
+        seed_weight_kg=seed_weight,
+    )
+    history = estimate_history(
+        records,
+        today,
+        kcal_per_kg=kcal_per_kg,
+        window_days=rolling_weeks * 7,
+        seed_weight_kg=seed_weight,
+    )
+    states = classify_cells(
+        records, today, goal_start=goal.start_date if goal else None
+    )
+    water = [
+        s.date for s in states if s.weight_note == "likely water, not fat"
+    ]
+
+    buckets = bucket_daily_logs(records)
     series = weekly_tdee_series(buckets, kcal_per_kg)
-    headline = headline_tdee(series, rolling_weeks)
 
     by_key = {w.bucket.key: w for w in series}
     weeks = [
@@ -104,18 +142,32 @@ async def read_tdee(
             tdee=by_key[b.key].tdee if b.key in by_key else None,
             interval_days=by_key[b.key].interval_days if b.key in by_key else None,
         )
-        # Every bucket is listed, including the excluded 'low' ones -- the weekly
-        # table is where you find out WHY a week did not count.
+        # Every bucket is listed. Nothing is excluded any more -- the weekly
+        # table shows how well each week was logged, and is diagnostic only.
         for b in buckets
     ]
 
     return TdeeOut(
-        value=headline.value,
-        reason=headline.reason,
-        have=headline.have,
-        need=headline.need,
+        value=estimate.value,
+        margin=estimate.margin,
+        trust=estimate.trust,
+        measured_value=estimate.measured_value,
+        measured_margin=estimate.measured_margin,
+        seed_value=estimate.seed_value,
+        mean_calories=estimate.mean_calories,
+        slope_kg_per_day=estimate.slope_kg_per_day,
+        intake_days=estimate.intake_days,
+        weigh_ins=estimate.weigh_ins,
+        span_days=estimate.span_days,
+        window_weeks=rolling_weeks,
+        reason=estimate.reason,
+        water_warning=water,
         kcal_per_kg=kcal_per_kg,
         weeks=weeks,
+        history=[
+            TdeePointOut(date=p.date, value=p.value, margin=p.margin, trust=p.trust)
+            for p in history
+        ],
     )
 
 

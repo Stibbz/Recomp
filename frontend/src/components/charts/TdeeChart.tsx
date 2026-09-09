@@ -1,100 +1,59 @@
-import type { WeeklyTdee } from "../../api/types";
+import type { TdeePoint } from "../../api/types";
+import { trustColor } from "../../lib/trust";
 
-/* Raw weekly TDEE (thin) against the rolling average (bold accent).
+/* The convergence curve: what the estimate said on each earlier day, with its
+ * margin as a band around it.
  *
- * Hand-written SVG on purpose: a chart library is 100KB+ gzipped to draw two
- * polylines, and it would fight the type and colour system on every axis label.
- * One scale places the marks, the ticks and the labels, and every label names a
- * value the chart actually reaches. */
+ * This is the argument for showing a number from the first pair rather than
+ * withholding one for six weeks. A single figure cannot show you that it is
+ * settling; a narrowing band can. The line is coloured by the trust at each
+ * point, so the chart reddens at the left and greens toward the present.
+ *
+ * Hand-written SVG: a chart library is 100KB+ gzipped to draw a line and a
+ * ribbon, and it would fight the type and colour system on every axis label. */
 
 const W = 320;
-const H = 150;
-const PAD = { top: 12, right: 10, bottom: 20, left: 40 };
-
-export interface TdeePoint {
-  label: string;
-  raw: number | null;
-  rolling: number | null;
-}
-
-/** Rolling mean over the trailing `window` GOOD weeks, drawn only where a full
- *  window exists -- the same rule the headline uses, so the chart cannot imply
- *  more confidence than the number does. */
-export function toPoints(weeks: WeeklyTdee[], window: number): TdeePoint[] {
-  const good: number[] = [];
-  return weeks.map((w) => {
-    const usable = w.confidence === "good" && w.tdee !== null;
-    if (usable) good.push(w.tdee as number);
-    const rolling =
-      good.length >= window
-        ? good.slice(-window).reduce((a, b) => a + b, 0) / window
-        : null;
-    return {
-      label: `w${w.iso_week}`,
-      raw: w.tdee,
-      rolling: usable ? rolling : null,
-    };
-  });
-}
-
-function segments(values: (number | null)[]): number[][] {
-  const runs: number[][] = [];
-  let run: number[] = [];
-  values.forEach((v, i) => {
-    if (v === null) {
-      if (run.length) runs.push(run);
-      run = [];
-    } else {
-      run.push(i);
-    }
-  });
-  if (run.length) runs.push(run);
-  return runs;
-}
+const H = 160;
+const PAD = { top: 12, right: 10, bottom: 20, left: 42 };
 
 export function TdeeChart({ points }: { points: TdeePoint[] }) {
-  const all = points
-    .flatMap((p) => [p.raw, p.rolling])
-    .filter((v): v is number => v !== null);
+  const usable = points.filter(
+    (p): p is TdeePoint & { value: number } => p.value !== null,
+  );
+  if (usable.length < 2) return null;
 
-  if (all.length < 2) return null;
-
-  const lo = Math.min(...all);
-  const hi = Math.max(...all);
-  // A flat series would collapse to a zero-height scale.
-  const pad = Math.max(60, (hi - lo) * 0.15);
+  const bounds = usable.flatMap((p) => [
+    p.value + (p.margin ?? 0),
+    p.value - (p.margin ?? 0),
+  ]);
+  const lo = Math.min(...bounds);
+  const hi = Math.max(...bounds);
+  const pad = Math.max(50, (hi - lo) * 0.1);
   const yMin = lo - pad;
   const yMax = hi + pad;
 
   const innerW = W - PAD.left - PAD.right;
   const innerH = H - PAD.top - PAD.bottom;
-  const x = (i: number) =>
-    PAD.left + (points.length === 1 ? innerW / 2 : (i / (points.length - 1)) * innerW);
+  const x = (i: number) => PAD.left + (i / (usable.length - 1)) * innerW;
   const y = (v: number) =>
     PAD.top + innerH - ((v - yMin) / (yMax - yMin)) * innerH;
 
-  const path = (values: (number | null)[]) =>
-    segments(values)
-      .map((run) =>
-        run
-          .map((i, n) => `${n === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(values[i] as number).toFixed(1)}`)
-          .join(" "),
-      )
-      .join(" ");
+  const band = [
+    ...usable.map((p, i) => `${x(i).toFixed(1)},${y(p.value + (p.margin ?? 0)).toFixed(1)}`),
+    ...usable
+      .map((p, i) => `${x(i).toFixed(1)},${y(p.value - (p.margin ?? 0)).toFixed(1)}`)
+      .reverse(),
+  ];
 
-  const ticks = [yMin + (yMax - yMin) * 0.5, yMax - pad, yMin + pad].filter(
-    (v, i, a) => a.indexOf(v) === i,
-  );
-
-  const lastRolling = [...points].reverse().find((p) => p.rolling !== null);
-  const lastIndex = lastRolling ? points.lastIndexOf(lastRolling) : -1;
+  const ticks = [yMin + pad, (yMin + yMax) / 2, yMax - pad];
+  const last = usable[usable.length - 1];
 
   return (
     <svg
       className="chart"
       viewBox={`0 0 ${W} ${H}`}
       role="img"
-      aria-label="Weekly TDEE against its rolling average"
+      aria-label="TDEE estimate over time, with its margin of error narrowing"
     >
       {ticks.map((t) => (
         <g key={t}>
@@ -119,45 +78,45 @@ export function TdeeChart({ points }: { points: TdeePoint[] }) {
         </g>
       ))}
 
-      <path
-        d={path(points.map((p) => p.raw))}
-        fill="none"
-        stroke="var(--text-2)"
-        strokeWidth="1"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-      <path
-        d={path(points.map((p) => p.rolling))}
-        fill="none"
-        stroke="var(--accent)"
-        strokeWidth="2"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-      {lastIndex >= 0 && lastRolling?.rolling !== null ? (
-        <circle
-          cx={x(lastIndex)}
-          cy={y(lastRolling!.rolling as number)}
-          r="3"
-          fill="var(--accent)"
-        />
-      ) : null}
+      <path d={`M${band.join(" L")} Z`} fill="var(--text-2)" fillOpacity="0.12" />
 
-      {points.map((p, i) =>
-        i === 0 || i === points.length - 1 ? (
-          <text
-            key={p.label + i}
-            x={x(i)}
-            y={H - 6}
-            textAnchor={i === 0 ? "start" : "end"}
-            fontSize="9"
-            fill="var(--text-2)"
-          >
-            {p.label}
-          </text>
-        ) : null,
-      )}
+      {/* One segment per step so the line can carry the trust colour along its
+          length -- the whole story is that the left end is not to be believed. */}
+      {usable.slice(1).map((p, i) => (
+        <line
+          key={p.date}
+          x1={x(i)}
+          y1={y(usable[i].value)}
+          x2={x(i + 1)}
+          y2={y(p.value)}
+          stroke={trustColor(p.trust)}
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+      ))}
+
+      <circle
+        cx={x(usable.length - 1)}
+        cy={y(last.value)}
+        r="3"
+        fill={trustColor(last.trust)}
+      />
+
+      {[0, usable.length - 1].map((i) => (
+        <text
+          key={i}
+          x={x(i)}
+          y={H - 6}
+          textAnchor={i === 0 ? "start" : "end"}
+          fontSize="9"
+          fill="var(--text-2)"
+        >
+          {new Date(usable[i].date + "T00:00:00").toLocaleDateString(undefined, {
+            day: "numeric",
+            month: "short",
+          })}
+        </text>
+      ))}
     </svg>
   );
 }
