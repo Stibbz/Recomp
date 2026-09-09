@@ -141,7 +141,7 @@ export function TrendChart({
             x2={W - PAD.right}
             y1={y(t)}
             y2={y(t)}
-            stroke="var(--separator)"
+            stroke="var(--grid)"
             strokeWidth="0.5"
           />
           <text
@@ -177,7 +177,7 @@ export function TrendChart({
       <path
         d={line((p) => p.trend)}
         fill="none"
-        stroke="var(--accent)"
+        stroke="var(--metric-weight)"
         strokeWidth="2"
         strokeLinejoin="round"
         strokeLinecap="round"
@@ -187,7 +187,7 @@ export function TrendChart({
           cx={x(lastTrend)}
           cy={y(points[lastTrend].trend as number)}
           r="3"
-          fill="var(--accent)"
+          fill="var(--metric-weight)"
         />
       ) : null}
 

@@ -62,7 +62,7 @@ export function TdeeChart({ points }: { points: TdeePoint[] }) {
             x2={W - PAD.right}
             y1={y(t)}
             y2={y(t)}
-            stroke="var(--separator)"
+            stroke="var(--grid)"
             strokeWidth="0.5"
           />
           <text

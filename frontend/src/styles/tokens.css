@@ -1,65 +1,133 @@
-/* BUILD_SPEC §8.1. iOS-native conventions, system font stack, teal accent.
+/* BUILD_SPEC §8.1. iOS-native conventions, system font stack.
  *
- * The accent is teal rather than system blue so the app has one thing that is
- * its own; the discipline is that it is the ONLY saturated colour here. There is
- * no red anywhere by design -- a weight tracker has no business rendering
- * anything about a person's body in the colour of an error. */
+ * Dark is the fallback: the palette below IS the dark one, and light is the
+ * override. That is the inverse of the original file and it is deliberate --
+ * the app is read in the morning and the evening, mostly in the dark, and a
+ * scanner reading only `:root` should see the primary palette rather than the
+ * secondary one.
+ *
+ * Colour has one job here: one hue per measure. `--metric-*` identifies WHAT is
+ * being shown (dietary energy, weight, energy balance) and never how good it
+ * is. Interactive chrome is deliberately neutral -- `--interactive` is ink, not
+ * a colour -- so that no control competes with a measure for attention. The
+ * teal `--accent` this replaces did both jobs and did neither cleanly.
+ *
+ * Red is allowed for exactly two things: the quality of an estimate, and a
+ * destructive action. Never for anything describing a body -- not a weight, a
+ * rate, a pace or a checkpoint. §8.1's rule is that a person's progress is
+ * never rendered in the colour of an error, and that still holds; "this figure
+ * is not worth acting on" and "this button deletes something" are statements
+ * about the app, not about the person. */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: dark light;
 
-  --bg: #f2f2f7;
-  --surface: #ffffff;
-  --surface-2: #f2f2f7;
-  --separator: rgba(60, 60, 67, 0.29);
-  --text: #000000;
-  --text-2: rgba(60, 60, 67, 0.6);
-  --accent: #30b0a0;
-  --accent-soft: rgba(48, 176, 160, 0.12);
+  /* surfaces -- warm near-black, not the pure black of the original */
+  --bg: #151210;
+  --surface: #201b18;
+  --surface-2: #2a2320;
+  --separator: rgba(246, 243, 241, 0.09);
+  --text: #f6f3f1;
+  --text-2: rgba(246, 243, 241, 0.5);
+
+  /* interactive -- neutral ink, never a metric hue. `-ink` is what sits ON it */
+  --interactive: #f6f3f1;
+  --interactive-ink: #151210;
+
+  /* metrics -- one hue per measure. Steps and energy balance deliberately
+     share --metric-energy: both are intake/output volume, both render as
+     bars, and they never appear on the same chart. */
+  --metric-dietary: #f07a54;
+  --metric-dietary-fill: rgba(240, 122, 84, 0.22);
+  --metric-weight: #a284f0;
+  --metric-weight-fill: rgba(162, 132, 240, 0.22);
+  --metric-energy: #3d84f5;
+
+  /* habits -- full / partial / missed. Partial is the habit's own colour at
+     --habit-partial-alpha, so a new habit needs one token, not three. */
+  --habit-weight: #3fbd7c;
+  --habit-food: var(--metric-energy);
+  --habit-missed: rgba(246, 243, 241, 0.07);
+  --habit-partial-alpha: 0.42;
+
+  /* status */
   --positive: #34c759;
   --caution: #ff9f0a;
-  --fill-ahead: rgba(52, 199, 89, 0.08);
-  --fill-behind: rgba(255, 159, 10, 0.08);
-
-  /* Red is allowed for exactly two things: the quality of an estimate, and a
-     destructive action. Never for anything describing a body -- not a weight,
-     a rate, a pace or a checkpoint. §8.1's rule is that a person's progress is
-     never rendered in the colour of an error, and that still holds; "this
-     figure is not worth acting on" and "this button deletes something" are
-     statements about the app, not about the person. */
   --danger: #ff453a;
   --danger-soft: rgba(255, 69, 58, 0.12);
+  --fill-ahead: rgba(52, 199, 89, 0.14);
+  --fill-behind: rgba(255, 159, 10, 0.14);
 
-  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  /* chart ink */
+  --grid: rgba(246, 243, 241, 0.16);
 
-  --r-lg: 12px;
+  /* No explicit "SF Pro Text": -apple-system and BlinkMacSystemFont already
+     resolve to SF on Apple platforms, and naming it declares a webfont
+     dependency the bundle does not ship (design-sync flags it [FONT_MISSING]).
+     Everywhere else this falls through to system-ui exactly as before. */
+  --font: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+
+  --r-lg: 16px;
   --r-md: 10px;
   --nav-h: 44px;
   --tab-h: 49px;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #000000;
-    --surface: #1c1c1e;
-    --surface-2: #2c2c2e;
-    --separator: rgba(84, 84, 88, 0.6);
-    --text: #ffffff;
-    --text-2: rgba(235, 235, 245, 0.6);
-    --accent-soft: rgba(48, 176, 160, 0.18);
-    --fill-ahead: rgba(52, 199, 89, 0.14);
-    --fill-behind: rgba(255, 159, 10, 0.14);
+/* --- light -------------------------------------------------------------
+ * Declared twice on purpose: once for the OS preference (scoped so an explicit
+ * dark choice still wins) and once for the explicit choice. Only the tokens
+ * that actually differ are repeated. */
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f5f3f1;
+    --surface: #ffffff;
+    --surface-2: #ebe8e5;
+    --separator: rgba(30, 24, 20, 0.12);
+    --text: #171310;
+    --text-2: rgba(30, 24, 20, 0.55);
+
+    --interactive: #171310;
+    --interactive-ink: #ffffff;
+
+    --metric-dietary: #d9552c;
+    --metric-dietary-fill: rgba(217, 85, 44, 0.14);
+    --metric-weight: #7a52d9;
+    --metric-weight-fill: rgba(122, 82, 217, 0.14);
+    --metric-energy: #1f66d9;
+
+    --habit-weight: #1f9159;
+    --habit-missed: rgba(30, 24, 20, 0.06);
+
+    --fill-ahead: rgba(52, 199, 89, 0.08);
+    --fill-behind: rgba(255, 159, 10, 0.08);
+
+    --grid: rgba(30, 24, 20, 0.16);
   }
 }
 
-:root[data-theme="dark"] {
-  --bg: #000000;
-  --surface: #1c1c1e;
-  --surface-2: #2c2c2e;
-  --separator: rgba(84, 84, 88, 0.6);
-  --text: #ffffff;
-  --text-2: rgba(235, 235, 245, 0.6);
-  --accent-soft: rgba(48, 176, 160, 0.18);
-  --fill-ahead: rgba(52, 199, 89, 0.14);
-  --fill-behind: rgba(255, 159, 10, 0.14);
+:root[data-theme="light"] {
+  --bg: #f5f3f1;
+  --surface: #ffffff;
+  --surface-2: #ebe8e5;
+  --separator: rgba(30, 24, 20, 0.12);
+  --text: #171310;
+  --text-2: rgba(30, 24, 20, 0.55);
+
+  --interactive: #171310;
+  --interactive-ink: #ffffff;
+
+  --metric-dietary: #d9552c;
+  --metric-dietary-fill: rgba(217, 85, 44, 0.14);
+  --metric-weight: #7a52d9;
+  --metric-weight-fill: rgba(122, 82, 217, 0.14);
+  --metric-energy: #1f66d9;
+
+  --habit-weight: #1f9159;
+  --habit-missed: rgba(30, 24, 20, 0.06);
+
+  --fill-ahead: rgba(52, 199, 89, 0.08);
+  --fill-behind: rgba(255, 159, 10, 0.08);
+
+  --grid: rgba(30, 24, 20, 0.16);
 }

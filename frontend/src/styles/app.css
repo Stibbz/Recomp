@@ -70,7 +70,7 @@ body {
   background: none;
   border: 0;
   padding: 0;
-  color: var(--accent);
+  color: var(--interactive);
   font: inherit;
   font-size: 15px;
   cursor: pointer;
@@ -226,7 +226,7 @@ input[type="number"] {
 }
 
 input:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--interactive);
   outline-offset: 1px;
 }
 
@@ -253,7 +253,7 @@ input:focus-visible {
   border: 0;
   border-radius: var(--r-md);
   background: var(--surface);
-  color: var(--accent);
+  color: var(--interactive);
   font-family: inherit;
   font-size: 15px;
   font-variant-numeric: tabular-nums;
@@ -261,8 +261,8 @@ input:focus-visible {
 }
 
 .chip[aria-pressed="true"] {
-  background: var(--accent);
-  color: #fff;
+  background: var(--interactive);
+  color: var(--interactive-ink);
   font-weight: 590;
 }
 
@@ -358,7 +358,7 @@ input:focus-visible {
   display: block;
   height: 100%;
   border-radius: 3px;
-  background: var(--accent);
+  background: var(--metric-weight);
 }
 
 /* ---------- dots ---------- */
@@ -373,7 +373,7 @@ input:focus-visible {
 }
 
 .dot-good {
-  background: var(--accent);
+  background: var(--positive);
 }
 
 .dot-fair {
@@ -410,7 +410,7 @@ input:focus-visible {
   min-height: 30px;
   background: none;
   border: 0;
-  color: var(--accent);
+  color: var(--interactive);
   font: inherit;
   font-size: 14px;
   cursor: pointer;
@@ -426,8 +426,8 @@ input:focus-visible {
   padding: 0 18px;
   border: 0;
   border-radius: var(--r-md);
-  background: var(--accent);
-  color: #fff;
+  background: var(--interactive);
+  color: var(--interactive-ink);
   font: inherit;
   font-size: 16px;
   font-weight: 590;
@@ -446,7 +446,7 @@ input:focus-visible {
 
 .btn-quiet {
   background: var(--surface);
-  color: var(--accent);
+  color: var(--interactive);
 }
 
 /* ---------- disclosure ---------- */
@@ -463,7 +463,7 @@ details.disclosure > summary {
   align-items: center;
   padding: 11px 16px;
   font-size: 16px;
-  color: var(--accent);
+  color: var(--interactive);
   cursor: pointer;
   list-style: none;
 }
@@ -493,7 +493,7 @@ textarea:focus-visible,
 .btn:focus-visible,
 .nav-action:focus-visible,
 .tab:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--interactive);
   outline-offset: 2px;
 }
 
@@ -532,7 +532,7 @@ textarea:focus-visible,
 }
 
 .tab[aria-current="page"] {
-  color: var(--accent);
+  color: var(--interactive);
 }
 
 .tab:active {
@@ -575,7 +575,7 @@ textarea:focus-visible,
 }
 
 .swatch-trend {
-  background: var(--accent);
+  background: var(--metric-weight);
 }
 
 /* Matches the chart's dashed goal line rather than approximating it with a
@@ -731,7 +731,7 @@ textarea:focus-visible,
   background: none;
   padding: 0;
   font: inherit;
-  color: var(--accent);
+  color: var(--interactive);
   text-decoration: underline;
   cursor: pointer;
 }
@@ -815,7 +815,7 @@ textarea:focus-visible,
   border: 0.5px dashed var(--separator);
   border-radius: var(--r-md);
   background: var(--surface);
-  color: var(--accent);
+  color: var(--interactive);
   cursor: pointer;
   overflow: hidden;
 }
@@ -885,7 +885,7 @@ textarea:focus-visible,
   bottom: 0;
   width: 2px;
   margin-left: -1px;
-  background: var(--accent);
+  background: var(--interactive);
   pointer-events: none;
 }
 
@@ -911,7 +911,7 @@ textarea:focus-visible,
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  border: 2px solid var(--accent);
+  border: 2px solid var(--interactive);
   background: color-mix(in srgb, var(--surface) 70%, transparent);
 }
 
@@ -919,12 +919,12 @@ textarea:focus-visible,
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  border: 2px solid var(--accent);
+  border: 2px solid var(--interactive);
   background: color-mix(in srgb, var(--surface) 70%, transparent);
 }
 
 .compare-range:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--interactive);
   outline-offset: -2px;
 }
 

@@ -1,7 +1,7 @@
 # Building with health-frontend
 
 A body-recomposition tracker's UI kit: iOS-native conventions, system font
-stack, one teal accent. Fourteen components — eight layout/content primitives,
+stack, dark by default. Fourteen components — eight layout/content primitives,
 three hand-written SVG charts, three full-screen compounds.
 
 ## Setup
@@ -15,9 +15,13 @@ Two things the stylesheet expects:
 - `NavBar` is `position: sticky; top: 0`, so it must be a direct child of that
   scrolling column, not nested inside a `Section`.
 
-Light and dark both come free: `tokens.css` sets `color-scheme: light dark` and
-redefines its palette under `prefers-color-scheme: dark`. Never hard-code a hex
-that needs to flip — use a token and both themes work.
+Light and dark both come free, but note the direction: **dark is the fallback**.
+`tokens.css` declares the dark palette on bare `:root` and overrides it for
+light under both `@media (prefers-color-scheme: light)` and
+`:root[data-theme="light"]`. Never hard-code a hex that needs to flip — use a
+token and both themes work. In particular, never pair a `--interactive`
+background with a literal `#fff`: use `--interactive-ink`, which inverts with
+the theme.
 
 ## Styling idiom: CSS custom properties + a fixed class vocabulary
 
@@ -26,10 +30,19 @@ these tokens and classes — do not invent new class names, and do not reach for
 utility framework. There is none here.
 
 **Tokens** (all of `tokens.css`): surfaces `--bg`, `--surface`, `--surface-2`,
-`--separator`; text `--text`, `--text-2`; brand `--accent`, `--accent-soft`;
-status `--positive`, `--caution`, `--danger`, `--danger-soft`; chart fills
-`--fill-ahead`, `--fill-behind`; metrics `--font`, `--r-md`, `--r-lg`,
-`--nav-h`, `--tab-h`.
+`--separator`; text `--text`, `--text-2`; interactive `--interactive`,
+`--interactive-ink`; measures `--metric-dietary`, `--metric-dietary-fill`,
+`--metric-weight`, `--metric-weight-fill`, `--metric-energy`; habits
+`--habit-weight`, `--habit-food`, `--habit-missed`, `--habit-partial-alpha`;
+status `--positive`, `--caution`, `--danger`, `--danger-soft`; chart ink
+`--grid`, `--fill-ahead`, `--fill-behind`; metrics `--font`, `--r-md`,
+`--r-lg`, `--nav-h`, `--tab-h`.
+
+**The colour rule has two halves.** `--metric-*` says *what* is being measured
+— dietary energy, weight, energy balance — and never how good it is. Interactive
+chrome is deliberately neutral ink (`--interactive`), so no control competes
+with a measure for attention. Do not use a metric hue for a button, or
+`--interactive` for a data series.
 
 **Classes worth knowing**: `.app`, `.section`, `.section-title`, `.card`,
 `.row`, `.row-label`, `.row-sub`, `.row-value`, `.row-tappable`, `.headline`,
@@ -84,7 +97,8 @@ grouped surface; `Row` is the label/value line inside it. That nesting —
 - **Charts render nothing below two usable points.** `Sparkline`, `TrendChart`
   and `TdeeChart` each return `null` rather than an empty axis. Pair them with
   an `Empty` for the sparse case.
-- **`Meter` takes an optional `color`.** Without it you get the accent; with it,
-  a value's position along a scale (the TDEE trust bar).
+- **`Meter` takes an optional `color`.** Without it you get `--metric-weight`
+  (its default use is progress toward a weight target); with it, a value's
+  position along a scale, as the TDEE trust bar does.
 - **`Compare`, `EntryForm` and `GoalForm` are whole screens**, each bringing its
   own `NavBar`. Route to them; don't embed them in a `Card`.

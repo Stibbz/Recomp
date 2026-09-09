@@ -1,6 +1,6 @@
 import { Card, ConfidenceDot, Row } from "health-frontend";
 
-/** The full confidence scale: `good` is the teal accent, `fair` is amber, and
+/** The full confidence scale: `good` is `--positive`, `fair` is amber, and
  *  `low` is a muted grey (`--separator`) -- deliberately NOT red. A weekly
  *  bucket's confidence is descriptive and gates nothing, so it never earns an
  *  error colour (§8.1). */

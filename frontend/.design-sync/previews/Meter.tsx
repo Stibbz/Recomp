@@ -1,6 +1,6 @@
 import { Card, Meter, Row } from "health-frontend";
 
-/** Default use: progress toward a count, in the accent colour. */
+/** Default use: progress toward a count, in --metric-weight. */
 export const Progress = () => (
   <Card>
     <Row label="Progress toward target" sub="88.4 kg → 80.0 kg" value="38%" />

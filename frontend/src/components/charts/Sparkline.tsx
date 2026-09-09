@@ -43,7 +43,7 @@ export function Sparkline({ values }: { values: (number | null)[] }) {
       <path
         d={d.trim()}
         fill="none"
-        stroke="var(--accent)"
+        stroke="var(--metric-weight)"
         strokeWidth="2"
         strokeLinejoin="round"
         strokeLinecap="round"
@@ -53,7 +53,7 @@ export function Sparkline({ values }: { values: (number | null)[] }) {
           cx={x(lastIndex)}
           cy={y(values[lastIndex] as number)}
           r="3"
-          fill="var(--accent)"
+          fill="var(--metric-weight)"
         />
       ) : null}
     </svg>

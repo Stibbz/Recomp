@@ -96,6 +96,55 @@ is intentionally unset. If a preview ever renders blank, context is not the caus
 None. The final validate exits 0 with zero warnings. **Any warn on a future
 re-sync is new** — investigate it rather than assuming it was always there.
 
+## The theme is dark-first, and the harness only ever renders light
+
+`tokens.css` declares the **dark** palette on bare `:root`; light is the
+override, under both `@media (prefers-color-scheme: light)` and
+`:root[data-theme="light"]`. Consequences a future sync must know:
+
+- **`package-validate.mjs` and `package-capture.mjs` render with headless
+  chromium's default, which is LIGHT.** Every screenshot, contact sheet and
+  grade therefore describes the *secondary* palette. The primary one is never
+  exercised by the normal gates.
+- `.ds-sync/dark-check.mjs` exists for this: it opens chosen cards with
+  playwright's `colorScheme: 'dark'` and screenshots them. It lives in the
+  staged (gitignored, regenerated) directory, so **re-create it after any
+  `cp -r` restage** — or move it into `.design-sync/` and add the
+  `node_modules` symlink if it earns permanence. Run it after any token change:
+  `node .ds-sync/dark-check.mjs "general/Card,general/GoalForm" `
+- The bug this caught in review, before it shipped: `.btn` and
+  `.chip[aria-pressed]` hardcoded `color: #fff` on what became a near-white
+  `--interactive` background — invisible in dark. **Never pair `--interactive`
+  with a literal colour; use `--interactive-ink`,** which inverts with the theme.
+
+## Two deliberate deviations from the design's token proposal
+
+The `templates/nutrition-dashboard/tokens-proposal.md` in the Claude Design
+project is the source for this palette. Two things were **not** applied:
+
+- **No macro tokens yet.** `--macro-protein/fat/carb` have no consumer until
+  food logging exists, and adding `--macro-carb` (reddish) would have meant
+  amending the documented red rule for a feature that does not exist. The habit
+  grid's green is `--habit-weight` instead of borrowing `--macro-protein`. Add
+  the macro trio *with* the feature, and amend the rule then.
+- **`TdeeChart` keeps its trust gradient.** The proposal lists the TDEE chart
+  under `--metric-dietary`, but that would destroy the deliberate red→green
+  colouring by `trustColor()`, which is the whole argument for showing a number
+  from the first pair. `--metric-dietary` is reserved for dietary-energy series.
+
+Also dropped from the proposal's font stack: an explicit `"SF Pro Text"`. It
+made validate emit `[FONT_MISSING]` (a named family with no shipped
+`@font-face`), and it is redundant — `-apple-system` and `BlinkMacSystemFont`
+already resolve to SF on Apple platforms.
+
+## Legibility to keep an eye on
+
+`--text-2` is `rgba(246,243,241,.5)` in dark, down from the app's previous
+`0.6`. It clears WCAG AA (~4.96:1 on `--bg`), but `.section-title` is 13px
+uppercase with letter-spacing, and at that weight it reads as very faint —
+`.note` and `.rate-label` too. If it ever looks too dim in use, the one-line
+fix is raising the dark `--text-2` to `0.6`; nothing else depends on the value.
+
 ## Corrections worth keeping
 
 - `ConfidenceDot level="low"` is **`--separator` (grey), not red.** An early
