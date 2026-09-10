@@ -65,6 +65,24 @@ npm run typecheck
   `services/photostore.py`. It bakes the rotation into the pixels; reverse the
   two and every portrait photo is stored sideways with the tag that said so
   discarded. Never pass `exif=` to `Image.save` here — that restores the GPS.
+- **The test dataset is a second user row, not a flag on the rows.** With
+  `SANDBOX_ENABLED=true`, `deps.current_user` serves a shadow user
+  (`<name>#sandbox`, `sandbox_of_user_id` set) whenever the real row's
+  `sandbox_active` is on. Every router is untouched by this and must stay that
+  way — the isolation is the `user_id` scoping that already separates two
+  people, so no query can forget to filter. A row-level `is_test` flag cannot
+  work here at all: `UniqueConstraint(user_id, date)` would collide a test day
+  with the real day of the same date. Ingest and the token routes deliberately
+  depend on `real_user` instead: the phone writes real days whatever the toggle
+  says. `POST /api/me/sandbox` is the entire API — the dataset itself was
+  seeded once by `scripts/seed-test-data.sql` and there is no endpoint that
+  builds or destroys it. Photos were not copied, so check-in photos are the one
+  flow the test set cannot exercise.
+- **A username containing `#` is refused in `real_user`.** The shadow's identity
+  key is the real one plus the suffix, so such a header would resolve a lookup
+  straight onto the test dataset, or collide with it on auto-provision.
+  Authentik does not issue one and Traefik strips client headers; the check is
+  what keeps that a fact rather than two assumptions holding each other up.
 - **`.app` needs `height: 100%`, not `min-height`.** `main` is the scroll
   container and only becomes one if its parent has a definite height to divide
   up. With `min-height` it grows to fit instead, `main` never develops overflow,

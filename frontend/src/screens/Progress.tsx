@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type {
   Checkin,
   DailyLog,
@@ -38,6 +38,7 @@ export function ProgressScreen({
   trend,
   entries,
   showBodyfat,
+  leading,
   openCheckin = null,
   onCheckinOpened,
   onReload,
@@ -48,6 +49,7 @@ export function ProgressScreen({
   trend: Trend | null;
   entries: ProgressEntry[];
   showBodyfat: boolean;
+  leading?: ReactNode;
   /** A check-in started from the Goal tab: open its form straight away. */
   openCheckin?: Checkin | null;
   onCheckinOpened?: () => void;
@@ -118,7 +120,7 @@ export function ProgressScreen({
 
   return (
     <>
-      <NavBar title="Progress" />
+      <NavBar title="Progress" leading={leading} />
 
       {owed !== null ? (
         <Banner urgent>

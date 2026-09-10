@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     #: Silence longer than this raises the staleness banner (§5.5).
     ingest_stale_after_hours: int = 48
 
+    #: Development aid, off in normal operation: exposes the test-dataset
+    #: controls on the Data tab and the endpoints behind them. Turning it off
+    #: also forces any account still toggled into its sandbox back to real data,
+    #: so the switch can never strand someone in a dataset they cannot leave.
+    sandbox_enabled: bool = False
+
     def validate_auth_posture(self) -> None:
         if not self.trust_auth_headers and not self.dev_username:
             raise RuntimeError(

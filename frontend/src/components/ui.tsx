@@ -4,14 +4,21 @@ import type { Confidence } from "../api/types";
 export function NavBar({
   title,
   action,
+  leading,
 }: {
   title: string;
   action?: ReactNode;
+  /** Sits ahead of the title, top left. The test-data switch rides here so it
+   *  is in the same place on every screen. */
+  leading?: ReactNode;
 }) {
   return (
     <div className="nav">
       <div className="nav-inner">
-        <h1>{title}</h1>
+        <div className="nav-lead">
+          {leading}
+          <h1>{title}</h1>
+        </div>
         {action}
       </div>
     </div>

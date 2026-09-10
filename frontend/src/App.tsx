@@ -11,6 +11,7 @@ import type {
   Tdee,
   Trend,
 } from "./api/types";
+import { TestDataToggle } from "./components/TestDataToggle";
 import { DataScreen } from "./screens/Data";
 import { GoalScreen } from "./screens/Goal";
 import { ProgressScreen } from "./screens/Progress";
@@ -102,12 +103,34 @@ export default function App() {
     );
   }
 
+  /* Its home is the Data tab, but once it is on it follows you: a dataset you
+   * cannot tell you are in, from the screen you happen to be looking at, is
+   * the whole failure mode. Being the way out as well as the sign is the point
+   * -- see components/TestDataToggle. It all goes when SANDBOX_ENABLED does. */
+  const testToggle =
+    data.me.sandbox_available && (data.me.sandbox_active || tab === "data") ? (
+      <TestDataToggle
+        active={data.me.sandbox_active}
+        onToggled={() => void load()}
+      />
+    ) : null;
+
+  /* The disclaimer, separate from the switch on purpose: the toggle says where
+   * you are and gets you out, this says what it means for what is on screen. */
+  const testStrip = data.me.sandbox_active ? (
+    <div className="test-strip" role="status">
+      Test data — your real data is not being shown or changed
+    </div>
+  ) : null;
+
   if (settings) {
     return (
       <div className="app">
+        {testStrip}
         <main>
           <SettingsScreen
             me={data.me}
+            leading={testToggle}
             status={data.status}
             onClose={() => setSettings(false)}
             onReload={() => void load()}
@@ -121,9 +144,11 @@ export default function App() {
 
   return (
     <div className="app">
+      {testStrip}
       <main>
         {tab === "progress" ? (
           <ProgressScreen
+            leading={testToggle}
             goal={activeGoal}
             days={data.days}
             summary={data.summary}
@@ -137,6 +162,7 @@ export default function App() {
         ) : null}
         {tab === "tdee" ? (
           <TdeeScreen
+            leading={testToggle}
             tdee={data.tdee}
             status={data.status}
             onReload={() => void load()}
@@ -144,6 +170,7 @@ export default function App() {
         ) : null}
         {tab === "goal" ? (
           <GoalScreen
+            leading={testToggle}
             goal={activeGoal}
             summary={data.summary}
             trend={data.trend}
@@ -157,6 +184,7 @@ export default function App() {
         ) : null}
         {tab === "data" ? (
           <DataScreen
+            leading={testToggle}
             days={data.days}
             goal={activeGoal}
             opening={data.tdee.opening}

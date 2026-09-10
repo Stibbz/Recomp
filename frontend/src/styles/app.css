@@ -39,6 +39,23 @@ body {
   height: 100%;
 }
 
+/* ---------- test data strip (development aid) ---------- */
+
+/* A sibling of main rather than something inside it: main is the scroll
+   container, so a strip placed here cannot be scrolled away from. Red is
+   deliberate and within §8.1 -- fake numbers presented as real is a
+   data-quality condition, not a judgement about a weight. */
+.test-strip {
+  flex: none;
+  padding: calc(env(safe-area-inset-top) + 6px) 14px 6px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 590;
+  text-align: center;
+  letter-spacing: 0.01em;
+}
+
 /* ---------- nav bar ---------- */
 
 .nav {
@@ -65,6 +82,45 @@ body {
   padding: 0 var(--gutter);
   max-width: calc(var(--content-max) + var(--gutter) * 2);
   margin-inline: auto;
+}
+
+/* Keeps anything in the leading slot attached to the title rather than letting
+   space-between throw the two to opposite edges. */
+.nav-lead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* ---------- test data switch (development aid) ---------- */
+
+/* Filled when live, an outline when not: the state has to be readable from
+   across the room, because the cost of misreading it is typing a real weigh-in
+   into a throwaway dataset. Red is within §8.1 -- fake numbers presented as
+   real is a data-quality condition, not a judgement about a weight. */
+.test-toggle {
+  flex: none;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-sm, 8px);
+  border: 1px solid var(--danger);
+  background: none;
+  color: var(--danger);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.test-toggle-on {
+  background: var(--danger);
+  color: #fff;
+}
+
+.test-toggle[disabled] {
+  opacity: 0.5;
 }
 
 .nav h1 {

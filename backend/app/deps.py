@@ -47,7 +47,12 @@ async def resolve_ingest_token(
     return row
 
 
-async def current_user(
+#: Suffix for the shadow row's identity key. `#` cannot appear in an Authentik
+#: username, so no forward-auth header can ever resolve to a sandbox account.
+SANDBOX_SUFFIX = "#sandbox"
+
+
+async def real_user(
     request: Request, db: AsyncSession = Depends(get_session)
 ) -> User:
     """Identity from the Authentik forward-auth header.
@@ -60,6 +65,10 @@ async def current_user(
     Users are auto-provisioned. This sits behind an SSO wall that has already
     decided who may enter; a manual create step would be pure friction and a
     source of "why does it 500 for my wife".
+
+    This is the *real* account, always. Routes that describe the phone rather
+    than the data -- ingest tokens, the staleness banner -- depend on this
+    directly, because ingest writes real rows whatever the sandbox toggle says.
     """
     settings = get_settings()
     if settings.trust_auth_headers:
@@ -69,6 +78,15 @@ async def current_user(
         username, email = settings.dev_username, None
 
     if not username:
+        raise HTTPException(status_code=401, detail="unauthenticated")
+
+    # The shadow row's identity key is the real one plus SANDBOX_SUFFIX, so a
+    # username carrying `#` would resolve a lookup straight onto a test dataset
+    # -- or collide with one on auto-provision. Authentik does not issue such a
+    # username and Traefik strips client-supplied headers, so this cannot
+    # happen; refusing is how it stays that way rather than something two
+    # separate assumptions hold up.
+    if "#" in username:
         raise HTTPException(status_code=401, detail="unauthenticated")
 
     user = await db.scalar(select(User).where(User.authentik_username == username))
@@ -84,3 +102,51 @@ async def current_user(
     await db.commit()
     await db.refresh(user)
     return user
+
+
+async def get_sandbox(db: AsyncSession, owner: User) -> User | None:
+    return await db.scalar(select(User).where(User.sandbox_of_user_id == owner.id))
+
+
+async def ensure_sandbox(db: AsyncSession, owner: User) -> User:
+    """The shadow row, created on demand.
+
+    Preferences are copied rather than shared: the sandbox is meant to be
+    indistinguishable from the real account on screen, and a theme that flips
+    when you toggle datasets would be a distraction, not a signal. The banner is
+    what says which one you are looking at.
+    """
+    shadow = await get_sandbox(db, owner)
+    if shadow is None:
+        shadow = User(
+            authentik_username=f"{owner.authentik_username}{SANDBOX_SUFFIX}",
+            display_name=owner.display_name,
+            theme_pref=owner.theme_pref,
+            show_bodyfat=owner.show_bodyfat,
+            sandbox_of_user_id=owner.id,
+        )
+        db.add(shadow)
+        await db.commit()
+        await db.refresh(shadow)
+    return shadow
+
+
+async def current_user(
+    user: User = Depends(real_user), db: AsyncSession = Depends(get_session)
+) -> User:
+    """Whose data the screens are looking at.
+
+    Every router depends on this and none of them know about the sandbox: the
+    substitution happens once, here, so a test dataset is separated by the same
+    `user_id` scoping that already separates two people. There is no query in
+    the app that could forget to filter it out.
+    """
+    if not user.sandbox_active:
+        return user
+    if not get_settings().sandbox_enabled:
+        # The gate went away with the toggle still set -- a stale flag must not
+        # keep serving test data to someone who can no longer switch it off.
+        user.sandbox_active = False
+        await db.commit()
+        return user
+    return await ensure_sandbox(db, user)

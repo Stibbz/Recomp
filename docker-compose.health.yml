@@ -21,6 +21,10 @@ services:
       # headers are stripped before forward-auth. Do not set this true anywhere
       # the container is directly reachable.
       TRUST_AUTH_HEADERS: "true"
+      # Development aid: the test-dataset switch on the Data tab, and the
+      # endpoints behind it. Set "false" and redeploy to take it away -- doing
+      # so also puts any account still toggled into it back on real data.
+      SANDBOX_ENABLED: "true"
     volumes:
       # A bind mount, not a named volume: this path sits inside $USERDIR, which
       # Scripts/restic/daily_home_backup.sh already backs up to Proton Drive.

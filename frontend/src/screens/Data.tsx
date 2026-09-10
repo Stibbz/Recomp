@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { api } from "../api/client";
 import type {
   CellState,
@@ -29,11 +29,13 @@ const LABEL: Record<CellState, string> = {
 export function DataScreen({
   days,
   goal,
+  leading,
   opening,
   onReload,
 }: {
   days: DailyLog[];
   goal: Goal | null;
+  leading?: ReactNode;
   opening: OpeningWindow | null;
   onReload: () => void;
 }) {
@@ -57,7 +59,7 @@ export function DataScreen({
 
   return (
     <>
-      <NavBar title="Data" />
+      <NavBar title="Data" leading={leading} />
 
       <Section>
         <p className="note" style={{ textAlign: "left" }}>

@@ -15,6 +15,10 @@ export interface Me {
   theme_pref: "system" | "light" | "dark";
   show_bodyfat: boolean;
   active_goal: GoalSummary | null;
+  /** Whether the test-dataset controls exist at all. Config, not user state. */
+  sandbox_available: boolean;
+  /** Whether what you are looking at right now IS the test dataset. */
+  sandbox_active: boolean;
 }
 
 export type Confidence = "good" | "fair" | "low";

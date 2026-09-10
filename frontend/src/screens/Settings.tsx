@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { api } from "../api/client";
 import type { IngestStatus, IngestToken, Me } from "../api/types";
 import { Card, NavBar, Row, Section, fmt } from "../components/ui";
@@ -6,11 +6,13 @@ import { Card, NavBar, Row, Section, fmt } from "../components/ui";
 export function SettingsScreen({
   me,
   status,
+  leading,
   onClose,
   onReload,
 }: {
   me: Me;
   status: IngestStatus | null;
+  leading?: ReactNode;
   onClose: () => void;
   onReload: () => void;
 }) {
@@ -47,6 +49,7 @@ export function SettingsScreen({
     <>
       <NavBar
         title="Settings"
+        leading={leading}
         action={
           <button type="button" className="nav-action" onClick={onClose}>
             Done

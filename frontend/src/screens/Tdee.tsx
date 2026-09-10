@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { api } from "../api/client";
 import type { IngestStatus, Tdee } from "../api/types";
 import { TdeeChart } from "../components/charts/TdeeChart";
@@ -30,10 +30,12 @@ function dismissedRecently(): boolean {
 export function TdeeScreen({
   tdee,
   status,
+  leading,
   onReload,
 }: {
   tdee: Tdee;
   status: IngestStatus | null;
+  leading?: ReactNode;
   onReload: () => void;
 }) {
   const [dismissed, setDismissed] = useState(dismissedRecently);
@@ -72,7 +74,7 @@ export function TdeeScreen({
 
   return (
     <>
-      <NavBar title="TDEE" />
+      <NavBar title="TDEE" leading={leading} />
 
       {showBanner ? (
         <Banner onDismiss={dismiss}>

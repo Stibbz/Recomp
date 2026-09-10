@@ -38,12 +38,21 @@ class MeOut(BaseModel):
     theme_pref: str
     show_bodyfat: bool
     active_goal: GoalSummary | None = None
+    #: Whether the test-dataset controls exist at all (config, not user state).
+    sandbox_available: bool = False
+    #: Whether what you are reading right now IS the test dataset. Drives the
+    #: banner, so it is deliberately separate from `sandbox_available`.
+    sandbox_active: bool = False
 
 
 class MePatch(BaseModel):
     display_name: str | None = Field(default=None, max_length=120)
     theme_pref: Literal["system", "light", "dark"] | None = None
     show_bodyfat: bool | None = None
+
+
+class SandboxToggle(BaseModel):
+    enabled: bool
 
 
 class TokenOut(BaseModel):

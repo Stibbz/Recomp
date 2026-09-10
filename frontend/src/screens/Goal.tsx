@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { api } from "../api/client";
 import type { Checkin, Goal, Summary, Trend } from "../api/types";
 import { PlanChart } from "../components/charts/PlanChart";
@@ -117,6 +117,7 @@ export function GoalScreen({
   goal,
   summary,
   trend,
+  leading,
   onSettings,
   onCheckin,
   onReload,
@@ -124,6 +125,7 @@ export function GoalScreen({
   goal: Goal | null;
   summary: Summary | null;
   trend: Trend | null;
+  leading?: ReactNode;
   onSettings: () => void;
   /** Opens the check-in form on Progress, prefilled from the anchor. */
   onCheckin: (checkin: Checkin) => void;
@@ -167,6 +169,7 @@ export function GoalScreen({
     <>
       <NavBar
         title="Goal"
+        leading={leading}
         action={
           <button
             type="button"

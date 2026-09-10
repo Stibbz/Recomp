@@ -92,6 +92,19 @@ class User(Base, TimestampMixin):
         Boolean, nullable=False, server_default=text("1")
     )
 
+    #: Development aid: while set, `current_user` serves this account's shadow
+    #: row instead, so every screen reads and writes a throwaway dataset. The
+    #: flag stays on the real row -- the shadow never carries it.
+    sandbox_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("0")
+    )
+    #: Set on the shadow row only, pointing back at the account that owns it.
+    #: Non-null is what makes a row a sandbox; deleting it cascades the whole
+    #: test dataset away.
+    sandbox_of_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
+    )
+
     tokens: Mapped[list[IngestToken]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )

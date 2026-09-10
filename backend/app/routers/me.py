@@ -15,13 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
 from ..db import get_session
-from ..deps import current_user, hash_token
+from ..deps import current_user, ensure_sandbox, hash_token, real_user
 from ..models import Goal, IngestEvent, IngestToken, User, utcnow
 from ..schemas import (
     IngestEventOut,
     IngestStatusOut,
     MeOut,
     MePatch,
+    SandboxToggle,
     TokenCreate,
     TokenCreated,
     TokenOut,
@@ -46,6 +47,10 @@ async def read_me(
     goal = await _active_goal(db, user)
     if goal is not None:
         out.active_goal = goal
+    out.sandbox_available = get_settings().sandbox_enabled
+    # Read off the row that was actually served, not the flag: `current_user`
+    # can refuse the substitution, and the banner has to follow the data.
+    out.sandbox_active = user.sandbox_of_user_id is not None
     return out
 
 
@@ -65,7 +70,7 @@ async def update_me(
 
 @router.get("/tokens", response_model=list[TokenOut])
 async def list_tokens(
-    user: User = Depends(current_user), db: AsyncSession = Depends(get_session)
+    user: User = Depends(real_user), db: AsyncSession = Depends(get_session)
 ) -> list[IngestToken]:
     rows = await db.scalars(
         select(IngestToken)
@@ -78,7 +83,7 @@ async def list_tokens(
 @router.post("/tokens", response_model=TokenCreated, status_code=status.HTTP_201_CREATED)
 async def create_token(
     body: TokenCreate,
-    user: User = Depends(current_user),
+    user: User = Depends(real_user),
     db: AsyncSession = Depends(get_session),
 ) -> TokenCreated:
     """The raw token is returned here and never again -- only its hash is kept."""
@@ -93,7 +98,7 @@ async def create_token(
 @router.delete("/tokens/{token_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def revoke_token(
     token_id: int,
-    user: User = Depends(current_user),
+    user: User = Depends(real_user),
     db: AsyncSession = Depends(get_session),
 ) -> None:
     row = await db.scalar(
@@ -111,7 +116,7 @@ async def revoke_token(
 
 @router.get("/ingest-status", response_model=IngestStatusOut)
 async def ingest_status(
-    user: User = Depends(current_user), db: AsyncSession = Depends(get_session)
+    user: User = Depends(real_user), db: AsyncSession = Depends(get_session)
 ) -> IngestStatusOut:
     """Feeds the staleness banner (§5.5).
 
@@ -154,3 +159,41 @@ async def ingest_status(
         tokens=[TokenOut.model_validate(t) for t in tokens],
         recent_events=[IngestEventOut.model_validate(e) for e in events],
     )
+
+
+@router.post("/sandbox", response_model=MeOut)
+async def toggle_sandbox(
+    body: SandboxToggle,
+    user: User = Depends(real_user),
+    db: AsyncSession = Depends(get_session),
+) -> MeOut:
+    """Switch the whole app between the real dataset and the test one.
+
+    Depends on `real_user`, never `current_user`: this is the control for the
+    switch, so it has to keep working -- and keep writing to the real row --
+    while the switch is thrown. A toggle you can only reach from the side you
+    are already on cannot be turned off.
+
+    A development aid, behind SANDBOX_ENABLED. The test dataset itself is
+    seeded once, out of band; there is nothing here that builds or destroys it,
+    because there is nothing about it worth a second button.
+    """
+    if not get_settings().sandbox_enabled:
+        # 404, not 403: with the gate closed the route does not exist.
+        raise HTTPException(status_code=404, detail="not found")
+
+    if body.enabled:
+        await ensure_sandbox(db, user)
+    user.sandbox_active = body.enabled
+    await db.commit()
+
+    served = await current_user(user, db)
+    out = MeOut.model_validate(served)
+    goal = await _active_goal(db, served)
+    if goal is not None:
+        out.active_goal = goal
+    out.sandbox_available = True
+    out.sandbox_active = served.sandbox_of_user_id is not None
+    return out
+
+
