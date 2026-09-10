@@ -21,6 +21,7 @@ class GoalSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    name: str | None = None
     start_date: date
     target_date: date
     start_weight_kg: float
@@ -146,6 +147,21 @@ class TdeePointOut(BaseModel):
     trust: float
 
 
+class OpeningWindowOut(BaseModel):
+    """The goal's first fortnight — what the water marks were read from, and
+    the start weight that fortnight would have chosen."""
+
+    start: date
+    end: date
+    weigh_ins: int
+    mean_weight_kg: float | None = None
+    min_weight_kg: float | None = None
+    max_weight_kg: float | None = None
+    stated_start_kg: float | None = None
+    suggested_start_kg: float | None = None
+    complete: bool
+
+
 class TdeeOut(BaseModel):
     """A number from the first usable pair, with the honesty attached.
 
@@ -172,6 +188,8 @@ class TdeeOut(BaseModel):
     reason: str | None = None
     #: Dates whose weigh-in looks like opening water loss rather than fat.
     water_warning: list[date] = []
+    #: Context for those marks, and the start weight the fortnight suggests.
+    opening: OpeningWindowOut | None = None
     kcal_per_kg: float
     weeks: list[WeeklyTdeeOut]
     history: list[TdeePointOut] = []
@@ -225,6 +243,7 @@ class GoalOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    name: str | None = None
     start_date: date
     start_weight_kg: float
     target_weight_kg: float
@@ -243,6 +262,7 @@ class GoalOut(BaseModel):
 
 
 class GoalIn(BaseModel):
+    name: str | None = Field(default=None, max_length=80)
     start_date: date
     start_weight_kg: float = Field(ge=WEIGHT_MIN_KG, le=WEIGHT_MAX_KG)
     target_weight_kg: float = Field(ge=WEIGHT_MIN_KG, le=WEIGHT_MAX_KG)
@@ -268,6 +288,7 @@ class GoalPatch(BaseModel):
     """Everything stays editable after setup -- a start weight typed from memory
     on day one should not be permanent."""
 
+    name: str | None = Field(default=None, max_length=80)
     start_date: date | None = None
     start_weight_kg: float | None = Field(
         default=None, ge=WEIGHT_MIN_KG, le=WEIGHT_MAX_KG
@@ -310,6 +331,7 @@ class ProgressEntryOut(BaseModel):
     bodyfat_pct: float | None = None
     waist_cm: float | None = None
     chest_cm: float | None = None
+    biceps_cm: float | None = None
     notes: str | None = None
     photos: list[PhotoOut] = []
 
@@ -323,6 +345,7 @@ class ProgressEntryIn(BaseModel):
     bodyfat_pct: float | None = Field(default=None, ge=1, le=70)
     waist_cm: float | None = Field(default=None, ge=30, le=250)
     chest_cm: float | None = Field(default=None, ge=30, le=250)
+    biceps_cm: float | None = Field(default=None, ge=15, le=100)
     notes: str | None = Field(default=None, max_length=2000)
 
 
@@ -335,6 +358,7 @@ class ProgressEntryPatch(BaseModel):
     bodyfat_pct: float | None = Field(default=None, ge=1, le=70)
     waist_cm: float | None = Field(default=None, ge=30, le=250)
     chest_cm: float | None = Field(default=None, ge=30, le=250)
+    biceps_cm: float | None = Field(default=None, ge=15, le=100)
     notes: str | None = Field(default=None, max_length=2000)
 
 
@@ -364,6 +388,32 @@ class CheckpointProgressOut(BaseModel):
     is_past: bool
 
 
+class CheckinOut(BaseModel):
+    """One of the plan's own anchors, and whether it has been met.
+
+    Derived per request from the goal's dates -- nothing about a check-in is
+    stored, so correcting a start date reschedules the lot.
+    """
+
+    #: start | checkpoint | target
+    kind: str
+    label: str
+    week: int
+    date: date
+    checkpoint_id: int | None = None
+    target_weight_kg: float | None = None
+    #: What the scale said, for the form to prefill. Never typed by hand.
+    measured_weight_kg: float | None = None
+    entry_id: int | None = None
+    entry_date: OptionalDate = None
+    photos: int = 0
+    #: done | due | overdue | upcoming
+    status: str
+    days_until: int
+    #: The stretch this check-in reports on, in weeks since the previous anchor.
+    period_weeks: int
+
+
 class NoteOut(BaseModel):
     date: date
     text: str
@@ -388,6 +438,8 @@ class SummaryOut(BaseModel):
     consistency: float | None = None
     current_week: int | None = None
     checkpoints: list[CheckpointProgressOut] = []
+    #: The plan's mandatory check-ins, in week order.
+    checkins: list[CheckinOut] = []
     notes: list[NoteOut] = []
 
 

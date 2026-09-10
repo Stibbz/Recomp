@@ -6,6 +6,7 @@ loads rows, hands them over, and shapes the response.
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import date as Date
 from datetime import datetime, timedelta, timezone
 
@@ -18,9 +19,11 @@ from ..db import get_session
 from ..deps import current_user
 from ..models import DailyLog, Goal, ProgressEntry, User
 from ..schemas import (
+    CheckinOut,
     CheckpointOut,
     CheckpointProgressOut,
     NoteOut,
+    OpeningWindowOut,
     SummaryOut,
     TdeeOut,
     TdeePointOut,
@@ -28,16 +31,19 @@ from ..schemas import (
     TrendPointOut,
     WeeklyTdeeOut,
 )
+from ..services import checkins as checkin_service
 from ..services import metrics as encouraging
 from ..services.goalline import build_anchors, goal_weight_at, week_of
 from ..services.tdee import (
     DEFAULT_KCAL_PER_KG,
     DEFAULT_ROLLING_WEEKS,
+    NOTE_SETTLING_WATER,
     DailyRecord,
     bucket_daily_logs,
     classify_cells,
     estimate_history,
     estimate_tdee,
+    opening_window,
     weekly_tdee_series,
 )
 from ..services.trend import trend_series, weights_by_date
@@ -120,9 +126,13 @@ async def read_tdee(
     states = classify_cells(
         records, today, goal_start=goal.start_date if goal else None
     )
-    water = [
-        s.date for s in states if s.weight_note == "likely water, not fat"
-    ]
+    water = [s.date for s in states if s.weight_note == NOTE_SETTLING_WATER]
+    opening = opening_window(
+        records,
+        today,
+        goal_start=goal.start_date if goal else None,
+        stated_start_kg=goal.start_weight_kg if goal else None,
+    )
 
     buckets = bucket_daily_logs(records)
     series = weekly_tdee_series(buckets, kcal_per_kg)
@@ -162,6 +172,9 @@ async def read_tdee(
         window_weeks=rolling_weeks,
         reason=estimate.reason,
         water_warning=water,
+        opening=(
+            OpeningWindowOut(**asdict(opening)) if opening is not None else None
+        ),
         kcal_per_kg=kcal_per_kg,
         weeks=weeks,
         history=[
@@ -307,6 +320,23 @@ async def read_summary(
         ),
         current_week=current_week,
         checkpoints=_checkpoint_progress(goal, anchors, trend_by_date, today, losing),
+        checkins=[
+            CheckinOut(**asdict(c))
+            for c in checkin_service.schedule(
+                start_date=goal.start_date,
+                start_weight_kg=goal.start_weight_kg,
+                target_date=goal.target_date,
+                target_weight_kg=goal.target_weight_kg,
+                checkpoints=[
+                    (c.id, c.week_number, c.target_weight_kg)
+                    for c in goal.checkpoints
+                ],
+                entries=await _entry_facts(db, user),
+                today=today,
+                trend_by_date=trend_by_date,
+                weights_by_date=weights,
+            )
+        ],
         notes=await _notes(db, user),
     )
 
@@ -351,6 +381,22 @@ def _checkpoint_progress(
             )
         )
     return out
+
+
+async def _entry_facts(
+    db: AsyncSession, user: User
+) -> list[checkin_service.EntryFacts]:
+    """Progress entries reduced to what a check-in schedule needs: a date and a
+    photo count. The photos themselves never come near this."""
+    rows = await db.scalars(
+        select(ProgressEntry)
+        .where(ProgressEntry.user_id == user.id)
+        .options(selectinload(ProgressEntry.photos))
+    )
+    return [
+        checkin_service.EntryFacts(id=r.id, date=r.date, photos=len(r.photos))
+        for r in rows
+    ]
 
 
 async def _notes(db: AsyncSession, user: User) -> list[NoteOut]:

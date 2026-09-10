@@ -75,15 +75,48 @@ INTAKE_MIN, INTAKE_MAX = WARN_CALORIES_LOW, WARN_CALORIES_HIGH
 
 #: Counted, but worth a second look.
 SUSPECT_CALORIES_LOW, SUSPECT_CALORIES_HIGH = 1200.0, 4500.0
-SUSPECT_WEIGHT_JUMP_KG = 2.0
 SUSPECT_RESIDUAL_SIGMAS = 3.0
+
+#: The suspicion mark hunts BAD DATA -- a different scale, clothes on, a
+#: mistyped digit -- and nothing else. Real bodies move a surprising amount
+#: overnight, so every threshold below is deliberately loose: a mark on an
+#: ordinary water swing trains people to ignore the mark.
+#:
+#: Inside the settling fortnight there is no pace to compare against yet, so the
+#: only bar is a flat one, and a high one. A kilo overnight at the start of a
+#: diet is the glycogen going; that is the window doing its job, not an error.
+SETTLING_JUMP_KG_PER_DAY = 1.5
+
+#: Afterwards the weight has consolidated and the user's own measured pace says
+#: what to expect. On top of it sits an allowance for water, which is what makes
+#: a 1kg move ordinary and a 2kg one odd.
+WATER_ALLOWANCE_KG = 1.5
+#: Water wanders rather than accumulating, so the allowance grows with the root
+#: of the gap: two weigh-ins three days apart tolerate ~2.6kg, not 4.5kg.
+#: Beyond this many days apart the comparison says nothing worth marking.
+MAX_SUSPECT_GAP_DAYS = 10
+
+#: A residual has to clear the sigma test AND this, so a tight run of readings
+#: cannot drive 3-sigma down to a few hundred grams and start marking wobble.
+RESIDUAL_FLOOR_KG = 2.0
+
+NOTE_SETTLING_WATER = "likely water, not fat"
+NOTE_BEYOND_PACE = "bigger than your pace explains"
+NOTE_OFF_TREND = "far off your trend"
+NOTE_SWITCHED_OFF = "switched off"
 
 #: A drastic diet change sheds water in the first days, and read as fat that
 #: implies an enormous TDEE. This is the single most-reported failure of the
 #: source spreadsheet, whose users all fixed it by deleting their opening week.
 #: Flagged and surfaced, never auto-excluded.
 WATER_WINDOW_DAYS = 14
-WATER_RATE_PER_WEEK = 0.01
+
+#: Below this many readings the opening fortnight's average is not worth
+#: proposing as a start weight -- two weigh-ins taken on a swing ARE the swing.
+MIN_OPENING_WEIGH_INS = 4
+#: Under this the typed start weight and the fortnight's average are telling the
+#: same story, and offering to swap one for the other is just noise.
+OPENING_SUGGESTION_MIN_DIFF_KG = 0.2
 
 CONFIDENCE_GOOD = "good"
 CONFIDENCE_FAIR = "fair"
@@ -528,6 +561,25 @@ class CellStates:
     calories_note: str | None = None
 
 
+def settling_anchor(
+    records: Sequence[DailyRecord], goal_start: date | None
+) -> date | None:
+    """Day 1 of the settling fortnight.
+
+    The water drop follows the diet change, which is when logging starts -- not
+    the date written on the goal. Those routinely differ: a goal set to begin
+    next Monday does not stop the scale moving this week. Whichever came first
+    wins, and every consumer of the window has to agree on this or the Data tab
+    ends up explaining a fortnight the marks were not read from.
+    """
+    first_logged = min((r.date for r in records), default=None)
+    if goal_start is None:
+        return first_logged
+    if first_logged is None:
+        return goal_start
+    return min(goal_start, first_logged)
+
+
 def classify_cells(
     records: Sequence[DailyRecord],
     today: date,
@@ -557,22 +609,14 @@ def classify_cells(
         }
         sigma = robust_sigma(list(residuals.values()))
 
-    # The water drop follows the diet change, which is when logging starts --
-    # not the date written on the goal. Those routinely differ: a goal set to
-    # begin next Monday does not stop the scale moving this week.
-    first_logged = ordered[0].date if ordered else None
-    if goal_start is None:
-        anchor = first_logged
-    elif first_logged is None:
-        anchor = goal_start
-    else:
-        anchor = min(goal_start, first_logged)
+    anchor = settling_anchor(ordered, goal_start)
+    pace = settled_pace_kg_per_day(ordered, anchor)
 
     previous: DailyRecord | None = None
     out: list[CellStates] = []
     for r in ordered:
         weight_state, weight_note = _classify_weight(
-            r, previous, residuals, sigma, anchor
+            r, previous, residuals, sigma, anchor, pace
         )
         calories_state, calories_note = _classify_calories(r, today)
         out.append(
@@ -589,52 +633,164 @@ def classify_cells(
     return out
 
 
+def settled_pace_kg_per_day(
+    records: Sequence[DailyRecord], anchor: date | None
+) -> float | None:
+    """The user's own rate of change, measured after the weight consolidated.
+
+    Deliberately the MEASURED pace, not the plan's: the question a suspicion
+    mark answers is "could this body have done that", and only the body's own
+    history knows. Returns None until there are two weigh-ins past the settling
+    fortnight, which is what makes the flat settling rule the whole story early
+    on rather than a special case bolted onto a pace that does not exist.
+    """
+    if anchor is None:
+        return None
+    settled_from = anchor + timedelta(days=WATER_WINDOW_DAYS)
+    points = [
+        (r.date.toordinal(), r.weight_kg)
+        for r in records
+        if r.weight_kg is not None and not r.weight_excluded and r.date >= settled_from
+    ]
+    fit = theil_sen(sorted(points)) if len(points) >= 2 else None
+    return fit[0] if fit is not None else None
+
+
+def suspect_move_kg(days: int, pace_kg_per_day: float | None) -> float:
+    """How much movement over `days` is unremarkable.
+
+    Two parts, and they answer different questions. What the body is doing --
+    the measured pace, which scales with elapsed days. And what water is doing
+    on top of it -- an allowance that grows with the ROOT of the gap, because
+    water wanders back and forth rather than accumulating. Overnight that comes
+    to roughly 1.5kg, which is the line the product wants: a kilo is a sharp but
+    ordinary swing, two kilos is a different scale or a typo.
+    """
+    expected = abs(pace_kg_per_day or 0.0) * days
+    return expected + WATER_ALLOWANCE_KG * (days**0.5)
+
+
 def _classify_weight(
     record: DailyRecord,
     previous: DailyRecord | None,
     residuals: Mapping[date, float],
     sigma: float,
-    goal_start: date | None,
+    anchor: date | None,
+    pace_kg_per_day: float | None,
 ) -> tuple[str, str | None]:
     if record.weight_kg is None:
         return STATE_EXCLUDED_AUTO, None
     if record.weight_excluded:
-        return STATE_EXCLUDED_MANUAL, "switched off"
+        return STATE_EXCLUDED_MANUAL, NOTE_SWITCHED_OFF
 
-    if goal_start is not None and _looks_like_water(record, previous, goal_start):
-        return STATE_SUSPECT, "likely water, not fat"
+    settling = anchor is not None and (
+        anchor <= record.date < anchor + timedelta(days=WATER_WINDOW_DAYS)
+    )
 
     if previous is not None and previous.weight_kg is not None:
         days = (record.date - previous.date).days
-        if days > 0 and abs(record.weight_kg - previous.weight_kg) > (
-            SUSPECT_WEIGHT_JUMP_KG * days
-        ):
-            return STATE_SUSPECT, "big jump from the last weigh-in"
+        move = abs(record.weight_kg - previous.weight_kg)
+        if 0 < days <= MAX_SUSPECT_GAP_DAYS:
+            if settling:
+                # No pace exists yet, so the only bar is a flat, high one. A
+                # fast drop here is the glycogen going, which is what the
+                # opening fortnight IS -- worth knowing about for the TDEE
+                # estimate, never worth calling an error.
+                if move > SETTLING_JUMP_KG_PER_DAY * days:
+                    return STATE_SUSPECT, NOTE_SETTLING_WATER
+            elif move > suspect_move_kg(days, pace_kg_per_day):
+                return STATE_SUSPECT, NOTE_BEYOND_PACE
 
     residual = residuals.get(record.date)
-    if residual is not None and abs(residual) > SUSPECT_RESIDUAL_SIGMAS * sigma:
-        return STATE_SUSPECT, "far off your trend"
+    if residual is not None and abs(residual) > max(
+        SUSPECT_RESIDUAL_SIGMAS * sigma, RESIDUAL_FLOOR_KG
+    ):
+        return STATE_SUSPECT, NOTE_OFF_TREND
 
     return STATE_COUNTED, None
 
 
-def _looks_like_water(
-    record: DailyRecord, previous: DailyRecord | None, goal_start: date
-) -> bool:
-    """A fast drop in the opening fortnight is glycogen and water, not fat.
+@dataclass(frozen=True, slots=True)
+class OpeningWindow:
+    """The opening fortnight, described rather than judged.
 
-    Reading it as fat is what told the source spreadsheet's users their TDEE was
-    3,500 kcal. Every one of them fixed it by deleting that first week.
+    Two things live here. The first is disclosure: inside the window the bar for
+    a mark is a flat 1.5kg a day, because there is no measured pace yet to
+    compare against and an early kilo is the glycogen going. Without the
+    window's bounds and its spread on screen, a mark in here reads as the app
+    picking days at random.
+
+    The second is the repair. A start weight is typed from memory or from one
+    morning's reading, and one morning inside a settling fortnight is as likely
+    to be the peak as the floor -- so the fortnight's own average is the better
+    anchor for the plan, whichever way it moves it.
     """
-    if not (goal_start <= record.date < goal_start + timedelta(days=WATER_WINDOW_DAYS)):
-        return False
-    if previous is None or previous.weight_kg is None or record.weight_kg is None:
-        return False
-    days = (record.date - previous.date).days
-    if days <= 0 or previous.weight_kg <= 0:
-        return False
-    weekly = (previous.weight_kg - record.weight_kg) / previous.weight_kg / days * 7
-    return weekly > WATER_RATE_PER_WEEK
+
+    start: date
+    end: date
+    weigh_ins: int
+    mean_weight_kg: float | None
+    min_weight_kg: float | None
+    max_weight_kg: float | None
+    stated_start_kg: float | None
+    #: Only set when it is worth acting on: enough readings, and far enough from
+    #: what was typed to be a different plan.
+    suggested_start_kg: float | None
+    #: False while the fortnight is still running -- the average will move.
+    complete: bool
+
+
+def opening_window(
+    records: Sequence[DailyRecord],
+    today: date,
+    *,
+    goal_start: date | None,
+    stated_start_kg: float | None = None,
+) -> OpeningWindow | None:
+    """What the first `WATER_WINDOW_DAYS` of the goal actually weighed.
+
+    Reads every weigh-in in the window that has not been switched off by hand:
+    a day the user excluded is a day they have already ruled on, and folding it
+    back into the suggested start weight would argue with them.
+    """
+    if goal_start is None:
+        return None
+
+    # The same anchor `classify_cells` marked from, or this would describe a
+    # fortnight the marks on screen were never read from.
+    start = settling_anchor(records, goal_start)
+    if start is None:
+        return None
+    end = start + timedelta(days=WATER_WINDOW_DAYS - 1)
+    weights = [
+        r.weight_kg
+        for r in records
+        if r.weight_kg is not None
+        and not r.weight_excluded
+        and start <= r.date <= end
+    ]
+
+    mean = statistics.fmean(weights) if weights else None
+    suggested = None
+    if (
+        mean is not None
+        and len(weights) >= MIN_OPENING_WEIGH_INS
+        and stated_start_kg is not None
+        and abs(round(mean, 1) - stated_start_kg) >= OPENING_SUGGESTION_MIN_DIFF_KG
+    ):
+        suggested = round(mean, 1)
+
+    return OpeningWindow(
+        start=start,
+        end=end,
+        weigh_ins=len(weights),
+        mean_weight_kg=mean,
+        min_weight_kg=min(weights) if weights else None,
+        max_weight_kg=max(weights) if weights else None,
+        stated_start_kg=stated_start_kg,
+        suggested_start_kg=suggested,
+        complete=today > end,
+    )
 
 
 def _classify_calories(record: DailyRecord, today: date) -> tuple[str, str | None]:

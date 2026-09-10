@@ -1,18 +1,22 @@
 import { useRef, useState } from "react";
 import { api, ApiError } from "../api/client";
-import type { Angle, Photo, ProgressEntry } from "../api/types";
+import type { Angle, Checkin, Photo, ProgressEntry } from "../api/types";
+import { periodText } from "../lib/checkin";
 import { shrink } from "../lib/photo";
 import { Card, NavBar, Section } from "./ui";
 
-/* A progress entry: what the tape and the scale said, and up to one photo per
- * angle. Deliberately not a daily log — the daily rows are a machine feed the
- * phone overwrites nightly, and these are typed by hand and never touched by
- * ingest.
+/* A check-in: what the tape and the scale said, and up to one photo per angle.
+ * Deliberately not a daily log — the daily rows are a machine feed the phone
+ * overwrites nightly, and these are typed by hand and never touched by ingest.
  *
  * Photos need an entry id to hang from, so a brand-new entry is created the
  * moment the first photo is chosen rather than making people save twice. The
  * server upserts on the date, so that create and the later save are the same
- * row. */
+ * row.
+ *
+ * Opened from a mandatory check-in, the date and the weight arrive already
+ * filled: the app knows both, and asking someone to retype a number it holds is
+ * how a two-minute job starts feeling like paperwork. */
 
 const ANGLES: { id: Angle; label: string }[] = [
   { id: "front", label: "Front" },
@@ -24,6 +28,13 @@ function iso(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
+function showDate(day: string): string {
+  return new Date(day + "T00:00:00").toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "long",
+  });
+}
+
 function num(value: string): number | null {
   const parsed = Number(value);
   return value.trim() === "" || !Number.isFinite(parsed) ? null : parsed;
@@ -33,14 +44,24 @@ function str(value: number | null | undefined): string {
   return value === null || value === undefined ? "" : String(value);
 }
 
+/** The trend carries more decimals than a scale does; a prefilled weight should
+ *  look like something a person could have read off one. */
+function roundKg(value: number | null): number | null {
+  return value === null ? null : Math.round(value * 10) / 10;
+}
+
 export function EntryForm({
   entry,
+  checkin = null,
   showBodyfat,
   onDone,
   onCancel,
   onReload,
 }: {
   entry: ProgressEntry | null;
+  /** The mandatory check-in this is answering, when it is one. Supplies the
+   *  date and the measured weight, and says what the notes are about. */
+  checkin?: Checkin | null;
   showBodyfat: boolean;
   onDone: () => void;
   onCancel: () => void;
@@ -49,11 +70,16 @@ export function EntryForm({
   onReload: () => void;
 }) {
   const [current, setCurrent] = useState<ProgressEntry | null>(entry);
-  const [date, setDate] = useState(entry?.date ?? iso(new Date()));
-  const [weight, setWeight] = useState(str(entry?.weight_kg ?? null));
+  const [date, setDate] = useState(
+    entry?.date ?? checkin?.date ?? iso(new Date()),
+  );
+  const [weight, setWeight] = useState(
+    str(entry?.weight_kg ?? roundKg(checkin?.measured_weight_kg ?? null)),
+  );
   const [bodyfat, setBodyfat] = useState(str(entry?.bodyfat_pct ?? null));
   const [waist, setWaist] = useState(str(entry?.waist_cm ?? null));
   const [chest, setChest] = useState(str(entry?.chest_cm ?? null));
+  const [biceps, setBiceps] = useState(str(entry?.biceps_cm ?? null));
   const [notes, setNotes] = useState(entry?.notes ?? "");
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState<Angle | null>(null);
@@ -66,6 +92,7 @@ export function EntryForm({
     bodyfat_pct: showBodyfat ? num(bodyfat) : null,
     waist_cm: num(waist),
     chest_cm: num(chest),
+    biceps_cm: num(biceps),
     notes: notes.trim() === "" ? null : notes.trim(),
   });
 
@@ -137,7 +164,7 @@ export function EntryForm({
     } catch (err) {
       setError(
         err instanceof ApiError && err.status === 409
-          ? "There is already an entry on that date."
+          ? "There is already a check-in on that date."
           : "Could not save that. Check the numbers and try again.",
       );
     } finally {
@@ -159,13 +186,29 @@ export function EntryForm({
   return (
     <>
       <NavBar
-        title={entry ? "Edit entry" : "New entry"}
+        title={
+          entry
+            ? "Edit check-in"
+            : checkin
+              ? `${checkin.label} check-in`
+              : "New check-in"
+        }
         action={
           <button type="button" className="nav-action" onClick={onCancel}>
             Cancel
           </button>
         }
       />
+
+      {checkin !== null && entry === null ? (
+        <Section>
+          <p className="note" style={{ textAlign: "left" }}>
+            Your plan asks for this one on {showDate(checkin.date)}. The weight
+            is already filled from your weigh-ins — the tape and the photos are
+            the part only you can do.
+          </p>
+        </Section>
+      ) : null}
 
       <Section title="Measurements">
         <Card>
@@ -203,9 +246,19 @@ export function EntryForm({
               onChange={(e) => setChest(e.target.value)}
             />
           </Field>
+          <Field label="Biceps" unit="cm">
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.5"
+              value={biceps}
+              onChange={(e) => setBiceps(e.target.value)}
+            />
+          </Field>
         </Card>
         <p className="note">
-          Every field is optional. A photo on its own is a perfectly good entry.
+          Every field is optional. A photo on its own is a perfectly good
+          check-in.
         </p>
       </Section>
 
@@ -256,11 +309,17 @@ export function EntryForm({
         </p>
       </Section>
 
+      {/* Not "how the week went": a check-in reports on the stretch since the
+          last one, which at a checkpoint is a good deal longer than a week. */}
       <Section title="Notes">
         <input
           type="text"
           value={notes}
-          placeholder="How the week went — optional"
+          placeholder={
+            checkin !== null
+              ? `How ${periodText(checkin)} went — optional`
+              : "How the last stretch went — optional"
+          }
           onChange={(e) => setNotes(e.target.value)}
         />
       </Section>
@@ -273,7 +332,7 @@ export function EntryForm({
 
       <Section>
         <button className="btn" type="button" onClick={save} disabled={busy}>
-          {busy ? "Saving…" : "Save entry"}
+          {busy ? "Saving…" : "Save check-in"}
         </button>
       </Section>
 
@@ -285,7 +344,7 @@ export function EntryForm({
             onClick={remove}
             disabled={busy}
           >
-            Delete entry
+            Delete check-in
           </button>
           <p className="note">
             Removes this date's measurements and its photos. Your weigh-ins and

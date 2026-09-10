@@ -1,5 +1,6 @@
 export interface GoalSummary {
   id: number;
+  name: string | null;
   start_date: string;
   target_date: string;
   start_weight_kg: number;
@@ -39,6 +40,20 @@ export interface TdeePoint {
   trust: number;
 }
 
+/** The goal's first fortnight: what the water marks were read from, and the
+ *  start weight that fortnight would have chosen. */
+export interface OpeningWindow {
+  start: string;
+  end: string;
+  weigh_ins: number;
+  mean_weight_kg: number | null;
+  min_weight_kg: number | null;
+  max_weight_kg: number | null;
+  stated_start_kg: number | null;
+  suggested_start_kg: number | null;
+  complete: boolean;
+}
+
 export interface Tdee {
   value: number | null;
   margin: number | null;
@@ -54,6 +69,7 @@ export interface Tdee {
   window_weeks: number;
   reason: string | null;
   water_warning: string[];
+  opening: OpeningWindow | null;
   kcal_per_kg: number;
   weeks: WeeklyTdee[];
   history: TdeePoint[];
@@ -100,6 +116,7 @@ export interface Segment {
 
 export interface Goal {
   id: number;
+  name: string | null;
   start_date: string;
   start_weight_kg: number;
   target_weight_kg: number;
@@ -136,8 +153,31 @@ export interface ProgressEntry {
   bodyfat_pct: number | null;
   waist_cm: number | null;
   chest_cm: number | null;
+  biceps_cm: number | null;
   notes: string | null;
   photos: Photo[];
+}
+
+export type CheckinKind = "start" | "checkpoint" | "target";
+export type CheckinStatus = "done" | "due" | "overdue" | "upcoming";
+
+/** One of the plan's own anchors — start, a checkpoint, the target — and
+ *  whether its mandatory check-in has been made. Derived per request from the
+ *  goal's dates; nothing about a check-in is stored. */
+export interface Checkin {
+  kind: CheckinKind;
+  label: string;
+  week: number;
+  date: string;
+  checkpoint_id: number | null;
+  target_weight_kg: number | null;
+  measured_weight_kg: number | null;
+  entry_id: number | null;
+  entry_date: string | null;
+  photos: number;
+  status: CheckinStatus;
+  days_until: number;
+  period_weeks: number;
 }
 
 export interface TrendPoint {
@@ -183,6 +223,7 @@ export interface Summary {
   consistency: number | null;
   current_week: number | null;
   checkpoints: CheckpointProgress[];
+  checkins: Checkin[];
   notes: Note[];
 }
 

@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type {
+  Checkin,
   DailyLog,
   Goal,
   ProgressEntry,
@@ -10,11 +11,25 @@ import { Sparkline } from "../components/charts/Sparkline";
 import { TrendChart } from "../components/charts/TrendChart";
 import { Compare } from "../components/Compare";
 import { EntryForm } from "../components/EntryForm";
-import { Card, Empty, Meter, NavBar, Row, Section, fmt } from "../components/ui";
+import { nextAction, periodText, whenText } from "../lib/checkin";
+import {
+  Banner,
+  Card,
+  Empty,
+  Meter,
+  NavBar,
+  Row,
+  Section,
+  fmt,
+} from "../components/ui";
 
 /* Every number on this screen comes from the server (§3.6). The trend, the goal
  * line and the metrics derived from them are one set of rules, and a second
  * implementation here would eventually disagree with the first. */
+
+/** Recent days is a glance, not a ledger — a week fits on a phone screen, and
+ *  the rest is one tap away for anyone who wants it. */
+const RECENT_DAYS = 7;
 
 export function ProgressScreen({
   goal,
@@ -23,6 +38,8 @@ export function ProgressScreen({
   trend,
   entries,
   showBodyfat,
+  openCheckin = null,
+  onCheckinOpened,
   onReload,
 }: {
   goal: Goal | null;
@@ -31,20 +48,41 @@ export function ProgressScreen({
   trend: Trend | null;
   entries: ProgressEntry[];
   showBodyfat: boolean;
+  /** A check-in started from the Goal tab: open its form straight away. */
+  openCheckin?: Checkin | null;
+  onCheckinOpened?: () => void;
   onReload: () => void;
 }) {
   const [editing, setEditing] = useState<ProgressEntry | null | "new">(null);
   const [comparing, setComparing] = useState(false);
+  const [allDays, setAllDays] = useState(false);
+  const [prefill, setPrefill] = useState<Checkin | null>(null);
+
+  /* The hand-off is consumed once, on arrival, so backing out of the form lands
+   * on Progress rather than bouncing straight back into it. An effect rather
+   * than a render-time branch: clearing it writes to the parent, and that is a
+   * side effect however tidy it looks inline. */
+  useEffect(() => {
+    if (openCheckin === null) return;
+    setPrefill(openCheckin);
+    setEditing("new");
+    onCheckinOpened?.();
+  }, [openCheckin, onCheckinOpened]);
 
   if (editing !== null) {
     return (
       <EntryForm
         entry={editing === "new" ? null : editing}
+        checkin={editing === "new" ? prefill : null}
         showBodyfat={showBodyfat}
-        onCancel={() => setEditing(null)}
+        onCancel={() => {
+          setEditing(null);
+          setPrefill(null);
+        }}
         onReload={onReload}
         onDone={() => {
           setEditing(null);
+          setPrefill(null);
           onReload();
         }}
       />
@@ -62,20 +100,42 @@ export function ProgressScreen({
   const trendNow = summary?.trend_now ?? null;
   const withPhotos = entries.filter((e) => e.photos.length > 0);
 
+  const rows = [...days].reverse();
+  const shown = allDays ? rows : rows.slice(0, RECENT_DAYS);
+
+  const owed = nextAction(summary?.checkins ?? []);
+
+  /** The two most recent check-ins: what the body reads now, and what it read
+   *  last time. Everything else is history the compare view is for. */
+  const recentEntries = [...entries]
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 2);
+
+  function startCheckin(c: Checkin | null) {
+    setPrefill(c);
+    setEditing("new");
+  }
+
   return (
     <>
-      <NavBar
-        title="Progress"
-        action={
+      <NavBar title="Progress" />
+
+      {owed !== null ? (
+        <Banner urgent>
+          <strong>
+            {owed.label} check-in {whenText(owed)}.
+          </strong>{" "}
+          Weigh in, measure, and take the three photos — this one is about{" "}
+          {periodText(owed)}, and {fmt.date(owed.date)} only comes round once.{" "}
           <button
             type="button"
-            className="nav-action"
-            onClick={() => setEditing("new")}
+            className="link"
+            onClick={() => startCheckin(owed)}
           >
-            Add entry
+            Do it now
           </button>
-        }
-      />
+        </Banner>
+      ) : null}
 
       <Section>
         <Card>
@@ -117,6 +177,47 @@ export function ProgressScreen({
             </>
           )}
         </Card>
+      </Section>
+
+      <Section title="Recent days">
+        <Card>
+          {rows.length === 0 ? (
+            <Empty title="Nothing yet">
+              Your phone pushes the last seven days on every run.
+            </Empty>
+          ) : (
+            shown.map((d) => (
+              <Row
+                key={d.date}
+                label={fmt.date(d.date)}
+                sub={d.weight_source ?? undefined}
+                value={
+                  <>
+                    {fmt.kg(d.weight_kg)}
+                    <span className="row-sub">
+                      {d.calories === null
+                        ? "no food logged"
+                        : `${fmt.kcal(d.calories)} kcal`}
+                    </span>
+                  </>
+                }
+              />
+            ))
+          )}
+        </Card>
+        {rows.length > RECENT_DAYS ? (
+          <div className="btn-row">
+            <button
+              className="btn btn-quiet"
+              type="button"
+              onClick={() => setAllDays((v) => !v)}
+            >
+              {allDays
+                ? `Show ${RECENT_DAYS} days`
+                : `Show all ${rows.length} days`}
+            </button>
+          </div>
+        ) : null}
       </Section>
 
       {summary && goal ? (
@@ -173,34 +274,20 @@ export function ProgressScreen({
         </Card>
       </Section>
 
-      <Section title="Entries">
-        {withPhotos.length > 0 ? (
-          <div className="photo-strip">
-            {withPhotos.map((e) => {
-              const photo = e.photos[0];
-              return (
-                <button
-                  key={e.id}
-                  type="button"
-                  className="photo-thumb"
-                  onClick={() => setEditing(e)}
-                >
-                  <img src={`/api/photos/${photo.id}`} alt="" />
-                  <span>{fmt.date(e.date)}</span>
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
-
+      {/* The last two check-ins, side by side in time. Photos are counted, never
+          shown: a body on a screen you did not ask to look at is the fastest way
+          to make someone stop opening an app. The compare view is where they
+          live, and it takes a deliberate tap to get there. */}
+      <Section title="Check-ins">
         <Card>
-          {entries.length === 0 ? (
-            <Empty title="No entries yet">
-              An entry is a date, whatever you measured, and up to three photos.
-              Two of them a month apart is what the compare view is for.
+          {recentEntries.length === 0 ? (
+            <Empty title="No check-ins yet">
+              A check-in is a date, whatever you measured, and up to three
+              photos. Your plan asks for one at the start, at every checkpoint
+              and at the target — those are the ones that show progress.
             </Empty>
           ) : (
-            entries.map((e) => (
+            recentEntries.map((e, i) => (
               <button
                 key={e.id}
                 type="button"
@@ -208,27 +295,34 @@ export function ProgressScreen({
                 onClick={() => setEditing(e)}
               >
                 <span className="row-label">
-                  {fmt.date(e.date)}
+                  {i === 0 ? "Latest" : "Previous"}
                   <span className="row-sub">
-                    {e.notes ??
-                      (e.photos.length === 0
-                        ? "No photos"
-                        : `${e.photos.length} ${e.photos.length === 1 ? "photo" : "photos"}`)}
+                    {fmt.date(e.date)}
+                    {" · "}
+                    {e.photos.length === 0
+                      ? "no photos"
+                      : `${e.photos.length} ${e.photos.length === 1 ? "photo" : "photos"}`}
+                  </span>
+                  <span className="row-sub num">
+                    <Measures entry={e} showBodyfat={showBodyfat} />
                   </span>
                 </span>
-                <span className="row-value num">
-                  {e.weight_kg === null && e.waist_cm === null
-                    ? "—"
-                    : [
-                        e.weight_kg === null ? null : fmt.kg(e.weight_kg),
-                        e.waist_cm === null ? null : `${e.waist_cm.toFixed(1)} cm`,
-                      ]
-                        .filter((v) => v !== null)
-                        .join(" · ")}
-                </span>
+                <span className="row-value num">{fmt.kg(e.weight_kg)}</span>
               </button>
             ))
           )}
+
+          {/* Anchored to the bottom of the panel it belongs to: adding a
+              check-in is the thing you do after reading the last two. */}
+          <div className="pad">
+            <button
+              className="btn btn-quiet on-card"
+              type="button"
+              onClick={() => startCheckin(null)}
+            >
+              Add optional check-in
+            </button>
+          </div>
         </Card>
 
         {withPhotos.length >= 2 ? (
@@ -242,37 +336,9 @@ export function ProgressScreen({
             </button>
           </div>
         ) : null}
-      </Section>
-
-      <Section title="Recent days">
-        <Card>
-          {days.length === 0 ? (
-            <Empty title="Nothing yet">
-              Your phone pushes the last seven days on every run.
-            </Empty>
-          ) : (
-            [...days]
-              .reverse()
-              .slice(0, 14)
-              .map((d) => (
-                <Row
-                  key={d.date}
-                  label={fmt.date(d.date)}
-                  sub={d.weight_source ?? undefined}
-                  value={
-                    <>
-                      {fmt.kg(d.weight_kg)}
-                      <span className="row-sub">
-                        {d.calories === null
-                          ? "no food logged"
-                          : `${fmt.kcal(d.calories)} kcal`}
-                      </span>
-                    </>
-                  }
-                />
-              ))
-          )}
-        </Card>
+        <p className="note">
+          Photos stay out of sight until you open the comparison.
+        </p>
       </Section>
 
       {goal === null ? (
@@ -287,4 +353,25 @@ export function ProgressScreen({
       ) : null}
     </>
   );
+}
+
+/** The tape and the calipers, under the date. Weight is not here — it is the
+ *  row's value. A field never filled simply does not appear: a check-in is
+ *  allowed to be partial, and a row of dashes reads like a failure. */
+function Measures({
+  entry,
+  showBodyfat,
+}: {
+  entry: ProgressEntry;
+  showBodyfat: boolean;
+}) {
+  const parts: string[] = [];
+  if (entry.waist_cm !== null) parts.push(`waist ${entry.waist_cm.toFixed(1)}`);
+  if (entry.chest_cm !== null) parts.push(`chest ${entry.chest_cm.toFixed(1)}`);
+  if (entry.biceps_cm !== null)
+    parts.push(`biceps ${entry.biceps_cm.toFixed(1)}`);
+  if (showBodyfat && entry.bodyfat_pct !== null)
+    parts.push(`${entry.bodyfat_pct.toFixed(1)}% fat`);
+
+  return <>{parts.length === 0 ? "nothing measured" : parts.join(" · ")}</>;
 }

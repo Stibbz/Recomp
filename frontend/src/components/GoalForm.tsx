@@ -154,6 +154,7 @@ export function GoalForm({
   onDone: () => void;
   onCancel: () => void;
 }) {
+  const [name, setName] = useState(goal?.name ?? "");
   const [startDate, setStartDate] = useState(goal?.start_date ?? iso(new Date()));
   const [startWeight, setStartWeight] = useState(
     goal ? String(goal.start_weight_kg) : "",
@@ -215,6 +216,7 @@ export function GoalForm({
     setBusy(true);
     try {
       const body = {
+        name: name.trim() === "" ? null : name.trim(),
         start_date: startDate,
         start_weight_kg: start,
         target_weight_kg: plan.target.weight,
@@ -268,6 +270,25 @@ export function GoalForm({
           </button>
         }
       />
+
+      {/* Named first, and asked for before anything numeric: a plan you have
+          called something is a plan you have decided to have. */}
+      <Section title="Call it something">
+        <Card>
+          <Field label="Name">
+            <input
+              type="text"
+              value={name}
+              maxLength={80}
+              placeholder="Summer cut"
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Field>
+        </Card>
+        <p className="note">
+          Optional, and editable later. It is what the Goal tab calls this plan.
+        </p>
+      </Section>
 
       <Section title="The plan">
         <Card>

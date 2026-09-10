@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api/client";
-import type { ImportResult, IngestStatus, Tdee } from "../api/types";
+import type { IngestStatus, Tdee } from "../api/types";
 import { TdeeChart } from "../components/charts/TdeeChart";
 import { trustColor, trustHint, trustLabel } from "../lib/trust";
 import {
@@ -38,9 +38,6 @@ export function TdeeScreen({
 }) {
   const [dismissed, setDismissed] = useState(dismissedRecently);
   const [waterDismissed, setWaterDismissed] = useState(false);
-  const [pasted, setPasted] = useState("");
-  const [importing, setImporting] = useState(false);
-  const [result, setResult] = useState<ImportResult | null>(null);
 
   const water = waterDismissed ? [] : tdee.water_warning;
   const showBanner = status?.stale && !dismissed && status.tokens.length > 0;
@@ -71,17 +68,6 @@ export function TdeeScreen({
       /* a per-viewer convenience; losing it costs nothing */
     }
     setDismissed(true);
-  }
-
-  async function runImport() {
-    setImporting(true);
-    try {
-      setResult(await api.postText<ImportResult>("/api/daily/import", pasted));
-      setPasted("");
-      onReload();
-    } finally {
-      setImporting(false);
-    }
   }
 
   return (
@@ -231,48 +217,6 @@ export function TdeeScreen({
             ))
           )}
         </Card>
-      </Section>
-
-      <Section title="Backfill">
-        <details className="disclosure">
-          <summary>Add past data</summary>
-          <div className="pad">
-            <p className="section-title" style={{ margin: "0 0 8px" }}>
-              One row per day: date, weight, calories
-            </p>
-            <textarea
-              value={pasted}
-              onChange={(e) => setPasted(e.target.value)}
-              placeholder={"2026-09-01, 95.4, 2180\n2026-09-02, 95.2, 2040"}
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-            />
-            <div style={{ marginTop: 12 }}>
-              <button
-                className="btn"
-                type="button"
-                disabled={!pasted.trim() || importing}
-                onClick={runImport}
-              >
-                {importing ? "Importing…" : "Import"}
-              </button>
-            </div>
-            {result ? (
-              <p className="note" style={{ textAlign: "left" }}>
-                Wrote {result.days_written}{" "}
-                {result.days_written === 1 ? "day" : "days"}.
-                {result.errors.length > 0
-                  ? ` ${result.errors.length} line(s) skipped: ${result.errors[0]}`
-                  : ""}
-              </p>
-            ) : null}
-            <p className="note" style={{ textAlign: "left" }}>
-              Imported values still get corrected by your phone later — Health
-              stays the source of truth.
-            </p>
-          </div>
-        </details>
       </Section>
     </>
   );

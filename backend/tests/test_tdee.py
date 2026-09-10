@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import pytest
+
 from app.services.tdee import (
     CONFIDENCE_FAIR,
     CONFIDENCE_GOOD,
@@ -12,6 +14,8 @@ from app.services.tdee import (
     STATE_COUNTED,
     STATE_EXCLUDED_AUTO,
     STATE_EXCLUDED_MANUAL,
+    NOTE_BEYOND_PACE,
+    NOTE_SETTLING_WATER,
     STATE_SUSPECT,
     DailyRecord,
     bucket_daily_logs,
@@ -19,7 +23,9 @@ from app.services.tdee import (
     complete_intake_days,
     estimate_tdee,
     inflation_factor,
+    opening_window,
     robust_sigma,
+    suspect_move_kg,
     theil_sen,
     weekly_tdee,
     weekly_tdee_series,
@@ -383,34 +389,115 @@ def test_the_seed_matches_the_source_spreadsheet():
 # --- cell classification --------------------------------------------------
 
 
-def test_the_opening_water_drop_is_flagged_not_dropped():
-    """The single most-reported failure of the source spreadsheet: a fast early
-    drop is water, and read as fat it implies an enormous TDEE."""
+def test_ordinary_opening_movement_is_not_called_suspicious():
+    """ACCEPTANCE: the mark hunts bad data, not water.
+
+    95.8 -> 95.6 -> 94.7 in the opening fortnight is a diet starting. Every one
+    of those moves is under the flat 1.5kg/day bar, so none of them earns a
+    mark -- marking them taught the user to distrust the mark itself.
+    """
     start = date(2026, 9, 8)
     records = [
         DailyRecord(date=start, weight_kg=95.8, calories=1813.8),
         DailyRecord(date=start + timedelta(days=1), weight_kg=95.6),
+        DailyRecord(date=start + timedelta(days=2), weight_kg=94.7),
+    ]
+
+    states = classify_cells(records, TODAY, goal_start=start)
+
+    assert [s.weight_state for s in states] == [STATE_COUNTED] * 3
+
+
+def test_a_settling_fortnight_marks_only_a_move_no_body_makes():
+    """Above 1.5kg in a day it stops being water and starts being a different
+    scale, clothes on, or a mistyped digit."""
+    start = date(2026, 9, 8)
+    records = [
+        DailyRecord(date=start, weight_kg=95.8, calories=1813.8),
+        DailyRecord(date=start + timedelta(days=1), weight_kg=93.9),
     ]
 
     states = classify_cells(records, TODAY, goal_start=start)
 
     assert states[1].weight_state == STATE_SUSPECT
-    assert states[1].weight_note == "likely water, not fat"
+    assert states[1].weight_note == NOTE_SETTLING_WATER
 
 
-def test_water_is_judged_from_when_logging_began_not_the_goal_date():
+def test_the_settling_window_is_judged_from_when_logging_began():
     """A goal set to start next Monday does not stop the scale moving this week,
-    and the water drop follows the diet change rather than the calendar."""
+    so the lenient early rule follows the diet change, not the calendar."""
     logging_began = date(2026, 9, 8)
     records = [
         DailyRecord(date=logging_began, weight_kg=95.8, calories=1813.8),
-        DailyRecord(date=logging_began + timedelta(days=1), weight_kg=95.6),
+        DailyRecord(date=logging_began + timedelta(days=1), weight_kg=94.5),
     ]
 
     states = classify_cells(records, TODAY, goal_start=date(2026, 9, 14))
 
-    assert states[1].weight_state == STATE_SUSPECT
-    assert states[1].weight_note == "likely water, not fat"
+    # 1.3kg overnight: inside the settling window that is under the bar. Judged
+    # by the settled rule it would have been marked.
+    assert states[1].weight_state == STATE_COUNTED
+
+
+def test_after_the_fortnight_a_kilo_is_ordinary_and_two_is_not():
+    """ACCEPTANCE: the product's own line. A sharp water swing passes; a move no
+    diet and no water together explain gets the mark."""
+    start = date(2026, 7, 1)
+
+    def overnight(drop: float) -> str:
+        settled = start + timedelta(days=40)
+        records = [
+            # A run of real weigh-ins so the measured pace exists at all.
+            *_days(30, start=start, first_weight=95.0, kg_per_day=-0.05),
+            DailyRecord(date=settled, weight_kg=93.0),
+            DailyRecord(date=settled + timedelta(days=1), weight_kg=93.0 - drop),
+        ]
+        states = {s.date: s for s in classify_cells(records, TODAY, goal_start=start)}
+        return states[settled + timedelta(days=1)].weight_state
+
+    assert overnight(1.0) == STATE_COUNTED
+    assert overnight(2.0) == STATE_SUSPECT
+
+
+def test_the_settled_mark_names_the_pace_as_its_reason():
+    start = date(2026, 7, 1)
+    settled = start + timedelta(days=40)
+    records = [
+        *_days(30, start=start, first_weight=95.0, kg_per_day=-0.05),
+        DailyRecord(date=settled, weight_kg=93.0),
+        DailyRecord(date=settled + timedelta(days=1), weight_kg=90.5),
+    ]
+
+    states = {s.date: s for s in classify_cells(records, TODAY, goal_start=start)}
+
+    assert states[settled + timedelta(days=1)].weight_note == NOTE_BEYOND_PACE
+
+
+def test_the_allowance_grows_with_the_root_of_the_gap_not_linearly():
+    """Water wanders back and forth rather than accumulating, so a week's gap
+    tolerates about four kilos, not ten."""
+    assert suspect_move_kg(1, 0.0) == pytest.approx(1.5)
+    assert suspect_move_kg(4, 0.0) == pytest.approx(3.0)
+    # The measured pace rides on top, and that part IS linear.
+    assert suspect_move_kg(4, -0.05) == pytest.approx(3.2)
+
+
+def test_a_tight_run_of_readings_cannot_start_marking_wobble():
+    """3-sigma on a near-perfect line is a few hundred grams. The floor is what
+    stops that becoming a mark on every ordinary day."""
+    start = date(2026, 7, 1)
+    records = [
+        *_days(20, start=start, first_weight=95.0, kg_per_day=-0.05),
+    ]
+    # One reading half a kilo off an otherwise perfect line.
+    off = records[15]
+    records[15] = DailyRecord(
+        date=off.date, weight_kg=off.weight_kg + 0.5, calories=off.calories
+    )
+
+    states = classify_cells(records, TODAY, goal_start=start)
+
+    assert all(s.weight_state == STATE_COUNTED for s in states)
 
 
 def test_a_steady_early_loss_is_not_called_water():
@@ -445,3 +532,82 @@ def test_a_manually_excluded_weight_reports_as_such():
     ]
     states = classify_cells(records, TODAY)
     assert states[0].weight_state == STATE_EXCLUDED_MANUAL
+
+
+# --- the opening fortnight ------------------------------------------------
+
+
+def test_the_opening_fortnight_suggests_the_average_it_actually_weighed():
+    """A start weight typed from one morning inside a settling fortnight is as
+    likely to be the peak as the floor. The average is the better anchor, and
+    the suggestion has to move in whichever direction the data says."""
+    start = TODAY - timedelta(days=20)
+    records = _days(14, start=start, first_weight=95.8, kg_per_day=-0.15)
+
+    window = opening_window(records, TODAY, goal_start=start, stated_start_kg=95.0)
+
+    assert window.weigh_ins == 14
+    assert window.min_weight_kg == pytest.approx(93.85)
+    assert window.max_weight_kg == pytest.approx(95.8)
+    assert window.suggested_start_kg == pytest.approx(94.8)
+    assert window.complete is True
+
+
+def test_a_start_weight_the_fortnight_agrees_with_is_left_alone():
+    start = date(2026, 9, 1)
+    records = _days(14, start=start, first_weight=95.0, kg_per_day=0.0)
+    window = opening_window(records, TODAY, goal_start=start, stated_start_kg=95.0)
+    assert window.suggested_start_kg is None
+
+
+def test_too_few_opening_weigh_ins_suggest_nothing():
+    """Two readings taken on a swing ARE the swing."""
+    start = date(2026, 9, 1)
+    records = _days(3, start=start, first_weight=95.8, kg_per_day=-0.6)
+    window = opening_window(records, TODAY, goal_start=start, stated_start_kg=95.0)
+    assert window.weigh_ins == 3
+    assert window.mean_weight_kg is not None
+    assert window.suggested_start_kg is None
+
+
+def test_a_switched_off_weigh_in_does_not_argue_back_into_the_average():
+    start = date(2026, 9, 1)
+    records = [
+        *_days(6, start=start, first_weight=95.0, kg_per_day=0.0),
+        DailyRecord(date=start + timedelta(days=6), weight_kg=110.0,
+                    weight_excluded=True),
+    ]
+    window = opening_window(records, TODAY, goal_start=start, stated_start_kg=94.0)
+    assert window.weigh_ins == 6
+    assert window.suggested_start_kg == pytest.approx(95.0)
+
+
+def test_a_still_running_fortnight_says_so():
+    start = TODAY - timedelta(days=3)
+    records = _days(4, start=start, first_weight=95.0, kg_per_day=-0.1)
+    window = opening_window(records, TODAY, goal_start=start, stated_start_kg=95.0)
+    assert window.complete is False
+
+
+def test_the_opening_window_starts_where_the_marks_did():
+    """A goal dated next Monday does not stop the scale moving this week, so
+    `classify_cells` anchors on the first weigh-in -- and this has to describe
+    the same fortnight or it explains marks it never saw."""
+    logging_began = date(2026, 9, 8)
+    records = _days(3, start=logging_began, first_weight=95.8, kg_per_day=-0.55)
+
+    window = opening_window(
+        records,
+        TODAY,
+        goal_start=date(2026, 9, 14),
+        stated_start_kg=95.0,
+    )
+
+    assert window.start == logging_began
+    assert window.end == logging_began + timedelta(days=13)
+    assert window.weigh_ins == 3
+
+
+def test_no_goal_means_no_opening_window():
+    records = _days(14, start=date(2026, 9, 1), first_weight=95.0, kg_per_day=-0.1)
+    assert opening_window(records, TODAY, goal_start=None) is None

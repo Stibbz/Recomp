@@ -1,8 +1,30 @@
 import { useState } from "react";
 import { api } from "../api/client";
-import type { Goal, Summary } from "../api/types";
+import type { Checkin, Goal, Summary, Trend } from "../api/types";
+import { PlanChart } from "../components/charts/PlanChart";
 import { GoalForm } from "../components/GoalForm";
-import { Card, Empty, NavBar, Row, Section, fmt } from "../components/ui";
+import { isOwed, nextAction, periodText, whenText } from "../lib/checkin";
+import {
+  Banner,
+  Card,
+  Empty,
+  InfoButton,
+  NavBar,
+  Row,
+  Section,
+  fmt,
+} from "../components/ui";
+
+const WEEK_MS = 7 * 86_400_000;
+
+/** The goal's length in whole weeks. Everything about a plan is counted in
+ *  weeks from the start date (§3.5), so the target's row is numbered like a
+ *  checkpoint's rather than dated like a calendar entry. */
+function weeksBetween(start: string, end: string): number {
+  return Math.round(
+    (Date.parse(end + "T00:00:00") - Date.parse(start + "T00:00:00")) / WEEK_MS,
+  );
+}
 
 /* Resetting is destructive to the plan and to nothing else, and the panel has
  * to make that difference obvious -- "start over" is frightening precisely
@@ -23,7 +45,9 @@ function ResetConfirm({
     <>
       <Card>
         <div className="pad">
-          <p className="confirm-title">Reset this goal?</p>
+          <p className="confirm-title">
+            Reset {goal.name ? `“${goal.name}”` : "this goal"}?
+          </p>
 
           <p className="confirm-heading">What goes</p>
           <ul className="confirm-list">
@@ -92,12 +116,17 @@ function ResetConfirm({
 export function GoalScreen({
   goal,
   summary,
+  trend,
   onSettings,
+  onCheckin,
   onReload,
 }: {
   goal: Goal | null;
   summary: Summary | null;
+  trend: Trend | null;
   onSettings: () => void;
+  /** Opens the check-in form on Progress, prefilled from the anchor. */
+  onCheckin: (checkin: Checkin) => void;
   onReload: () => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -128,6 +157,11 @@ export function GoalScreen({
       />
     );
   }
+
+  const checkins = summary?.checkins ?? [];
+  const owed = nextAction(checkins);
+  // The goal line the Progress chart draws, reused rather than re-derived.
+  const planPoints = (trend?.points ?? []).filter((p) => p.goal !== null);
 
   return (
     <>
@@ -173,58 +207,54 @@ export function GoalScreen({
         </>
       ) : (
         <>
+          {owed !== null ? (
+            <Banner urgent>
+              <strong>
+                {owed.label} check-in {whenText(owed)}.
+              </strong>{" "}
+              Measurements and photos at {fmt.date(owed.date)} are what turn a
+              line on a chart into something you can actually see.{" "}
+              <button
+                type="button"
+                className="link"
+                onClick={() => onCheckin(owed)}
+              >
+                Do it now
+              </button>
+            </Banner>
+          ) : null}
+
+          {/* One ladder, read top to bottom: where it started, every rung, then
+              where it ends. The target is the last checkpoint in everything but
+              name, so it is drawn as one rather than filed under a heading of
+              its own.
+              Each rung is also a mandatory check-in, so each carries its own
+              state — the plan and the evidence for it are the same list. */}
           <Section>
             <Card>
-              <Row label="Started" value={fmt.date(goal.start_date)} />
-              <Row label="Start weight" value={fmt.kg(goal.start_weight_kg)} />
-              <Row label="Target" value={fmt.kg(goal.target_weight_kg)} />
-              <Row label="Target date" value={fmt.date(goal.target_date)} />
-              {summary !== null && summary.current_week !== null ? (
-                <Row
-                  label="Now"
-                  sub={
-                    summary.current_week < 0
-                      ? `Starts ${fmt.date(goal.start_date)}`
-                      : summary.pace_text
-                  }
-                  value={
-                    summary.current_week < 0
-                      ? "Not started"
-                      : `Week ${summary.current_week}`
-                  }
-                />
-              ) : null}
-            </Card>
-          </Section>
-
-          <Section title="Checkpoints">
-            <Card>
-              {goal.checkpoints.length === 0 ? (
-                <Empty title="No checkpoints">
-                  Without them the line runs straight from start to target. Add
-                  a few and it bends to follow the targets you actually set.
-                </Empty>
-              ) : (
-                (summary?.checkpoints ?? []).map((c) => (
-                  <Row
-                    key={c.checkpoint.id}
-                    label={`Week ${c.checkpoint.week_number}`}
-                    sub={
-                      c.checkpoint.visual_goal_text ??
-                      (c.is_past
-                        ? `Trend was ${fmt.kg(c.trend_at_week)}`
-                        : fmt.date(c.date))
-                    }
-                    value={
-                      <>
-                        {fmt.kg(c.target_weight_kg)}
-                        {c.reached === true ? (
-                          <span className="row-sub">reached</span>
-                        ) : null}
-                      </>
-                    }
+              <p className="card-title">{goal.name ?? "Your plan"}</p>
+              {checkins.length > 0 ? (
+                checkins.map((c) => (
+                  <CheckinRow
+                    key={`${c.kind}-${c.week}`}
+                    checkin={c}
+                    visual={visualFor(c, summary)}
+                    onCheckin={onCheckin}
                   />
                 ))
+              ) : (
+                <>
+                  <Row
+                    label="Start"
+                    sub={fmt.date(goal.start_date)}
+                    value={fmt.kg(goal.start_weight_kg)}
+                  />
+                  <Row
+                    label={`Week ${weeksBetween(goal.start_date, goal.target_date)}`}
+                    sub={`Target · ${fmt.date(goal.target_date)}`}
+                    value={fmt.kg(goal.target_weight_kg)}
+                  />
+                </>
               )}
             </Card>
             {goal.segments.length > 1 ? (
@@ -232,11 +262,75 @@ export function GoalScreen({
                 {goal.segments
                   .map((s) => `${(s.weekly_rate * 100).toFixed(2)}%`)
                   .join(" → ")}{" "}
-                a week — the taper your checkpoints imply, not a rate anyone
-                typed in.
+                a week — the share of your bodyweight each leg gives up. It is
+                the taper your checkpoints imply, not a rate anyone typed in.
+              </p>
+            ) : null}
+            {goal.checkpoints.length === 0 ? (
+              <p className="note">
+                No checkpoints yet, so the line runs straight from start to
+                target. Add a few and it bends to follow the weights you
+                actually set.
               </p>
             ) : null}
           </Section>
+
+          {planPoints.length >= 2 ? (
+            <Section
+              title="The shape of it"
+              action={
+                <InfoButton label="About mandatory check-ins">
+                  <p>
+                    <strong>
+                      Every dot is a check-in the plan asks you to make.
+                    </strong>{" "}
+                    The start, each checkpoint and the target: weigh in, measure,
+                    and take the three photos on that date.
+                  </p>
+                  <p>
+                    They are dated rather than optional because a week only
+                    happens once. A photo taken six weeks late is a photo of a
+                    different body, and the comparison you wanted is gone. The
+                    weight is filled in from your weigh-ins — the tape and the
+                    camera are the part only you can do.
+                  </p>
+                  <p>
+                    Each one reports on the whole stretch since the last one, not
+                    on the week it lands in.
+                  </p>
+                </InfoButton>
+              }
+            >
+              <Card>
+                <PlanChart points={planPoints} checkins={checkins} />
+                <p className="note" style={{ paddingBottom: 14 }}>
+                  Start, {goal.checkpoints.length}{" "}
+                  {goal.checkpoints.length === 1 ? "checkpoint" : "checkpoints"},
+                  target. Green dots are check-ins you have already made.
+                </p>
+              </Card>
+            </Section>
+          ) : null}
+
+          {summary !== null && summary.current_week !== null ? (
+            <Section title="Where you are">
+              <Card>
+                <Row
+                  label={
+                    summary.current_week < 0
+                      ? "Not started"
+                      : `Week ${summary.current_week}`
+                  }
+                  sub={
+                    summary.current_week < 0
+                      ? `Starts ${fmt.date(goal.start_date)}`
+                      : summary.pace_text
+                  }
+                  value={fmt.kg(summary.trend_now)}
+                />
+              </Card>
+            </Section>
+          ) : null}
 
           {summary && summary.notes.length > 0 ? (
             <Section title="Notes">
@@ -285,5 +379,76 @@ export function GoalScreen({
         </>
       )}
     </>
+  );
+}
+
+/** The checkpoint's own words for how this week should feel, when it has any.
+ *  Lives on the checkpoint rather than the check-in, so it is looked up here
+ *  rather than carried through the schedule. */
+function visualFor(checkin: Checkin, summary: Summary | null): string | null {
+  if (checkin.checkpoint_id === null) return null;
+  const match = (summary?.checkpoints ?? []).find(
+    (c) => c.checkpoint.id === checkin.checkpoint_id,
+  );
+  return match?.checkpoint.visual_goal_text ?? null;
+}
+
+/* A rung of the plan and the check-in it demands, in one row.
+ *
+ * Owed rungs are tappable and say so; the rest are the plan being read rather
+ * than acted on. The planned weight stays the row's value throughout — that is
+ * what the rung IS — while the check-in's state rides in the sub-line, so
+ * scanning the column still reads as a ladder of weights. */
+function CheckinRow({
+  checkin,
+  visual,
+  onCheckin,
+}: {
+  checkin: Checkin;
+  visual: string | null;
+  onCheckin: (checkin: Checkin) => void;
+}) {
+  const sub = (
+    <>
+      <span className={`dot dot-${checkin.status}`} aria-hidden="true" />
+      <span className={`checkin-${checkin.status}`}>
+        {checkin.status === "done"
+          ? `checked in${checkin.photos > 0 ? ` · ${checkin.photos} ${checkin.photos === 1 ? "photo" : "photos"}` : ""}`
+          : `check-in ${whenText(checkin)}`}
+      </span>
+      {" · "}
+      {fmt.date(checkin.date)}
+      {visual ? ` · ${visual}` : ""}
+    </>
+  );
+
+  const value = (
+    <>
+      {fmt.kg(checkin.target_weight_kg)}
+      {checkin.status === "done" && checkin.measured_weight_kg !== null ? (
+        <span className="row-sub">
+          was {fmt.kg(checkin.measured_weight_kg)}
+        </span>
+      ) : null}
+    </>
+  );
+
+  if (!isOwed(checkin)) {
+    return <Row label={checkin.label} sub={sub} value={value} />;
+  }
+
+  return (
+    <button
+      type="button"
+      className="row row-tappable"
+      onClick={() => onCheckin(checkin)}
+    >
+      <span className="row-label">
+        {checkin.label}
+        <span className="row-sub">{sub}</span>
+        <span className="row-sub">Covers {periodText(checkin)}</span>
+      </span>
+      <span className="row-value num">{value}</span>
+    </button>
   );
 }

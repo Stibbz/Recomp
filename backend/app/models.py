@@ -129,6 +129,9 @@ class Goal(Base, TimestampMixin):
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
+    #: What the person calls this plan. Optional -- a goal without one still
+    #: works everywhere; the screens fall back to describing it by its dates.
+    name: Mapped[str | None] = mapped_column(Text)
     start_date: Mapped[date] = mapped_column(IsoDate, nullable=False)
     start_weight_kg: Mapped[float] = mapped_column(Float, nullable=False)
     target_weight_kg: Mapped[float] = mapped_column(Float, nullable=False)
@@ -218,6 +221,7 @@ class ProgressEntry(Base, TimestampMixin):
     bodyfat_pct: Mapped[float | None] = mapped_column(Float)
     waist_cm: Mapped[float | None] = mapped_column(Float)
     chest_cm: Mapped[float | None] = mapped_column(Float)
+    biceps_cm: Mapped[float | None] = mapped_column(Float)
     notes: Mapped[str | None] = mapped_column(Text)
 
     photos: Mapped[list[Photo]] = relationship(

@@ -378,3 +378,37 @@ def test_tdee_on_an_empty_account_is_an_empty_state_not_an_error(client):
     assert body["value"] is None
     assert body["weeks"] == []
     assert body["kcal_per_kg"] == 7700
+
+
+def test_the_opening_fortnight_comes_back_with_the_estimate(client):
+    """The Data tab explains the water marks from these numbers, and offers the
+    fortnight's own average as a steadier start weight than one typed from a
+    single morning."""
+    start = recent_monday(3)
+    seed_week(client, 0, weight=95.8, calories=2200, start=start)
+    seed_week(client, 1, weight=94.6, calories=2200, start=start)
+
+    client.post(
+        "/api/goals",
+        json={
+            "start_date": start.isoformat(),
+            "start_weight_kg": 95.8,
+            "target_weight_kg": 88.0,
+            "target_date": (start + timedelta(days=7 * 42)).isoformat(),
+        },
+        headers=as_user(),
+    )
+
+    opening = client.get("/api/metrics/tdee", headers=as_user()).json()["opening"]
+
+    assert opening["start"] == start.isoformat()
+    assert opening["weigh_ins"] == 14
+    assert opening["stated_start_kg"] == 95.8
+    # The typed start was the fortnight's peak; its average is lower.
+    assert opening["suggested_start_kg"] == 95.2
+    assert opening["complete"] is True
+
+
+def test_no_goal_means_no_opening_fortnight(client):
+    seed_week(client, 0, weight=94.0, calories=2200, start=recent_monday(1))
+    assert client.get("/api/metrics/tdee", headers=as_user()).json()["opening"] is None

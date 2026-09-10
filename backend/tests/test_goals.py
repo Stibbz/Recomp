@@ -116,6 +116,63 @@ def test_a_goal_round_trips(client):
     assert body["tdee_rolling_weeks"] == DEFAULT_ROLLING_WEEKS == 8
 
 
+def test_a_goal_carries_a_name_and_survives_without_one(client):
+    unnamed = client.post("/api/goals", json=SEED_GOAL_BODY, headers=as_user()).json()
+    assert unnamed["name"] is None
+
+    named = client.patch(
+        f"/api/goals/{unnamed['id']}",
+        json={"name": "Wedding cut"},
+        headers=as_user(),
+    ).json()
+    assert named["name"] == "Wedding cut"
+
+
+def test_the_summary_schedules_a_check_in_for_every_anchor(client):
+    """The plan's dates ARE the check-in schedule: start, each checkpoint, the
+    target. Nothing about them is stored, so they follow the goal."""
+    create_seed_goal(client)
+
+    summary = client.get("/api/metrics/summary", headers=as_user()).json()
+    checkins = summary["checkins"]
+
+    # The seed's last checkpoint sits ON the target week, so it IS the target
+    # check-in -- the same fold `build_anchors` does for the goal line. Asking
+    # for two sets of photos on one day would be the alternative.
+    assert [c["kind"] for c in checkins] == [
+        "start",
+        "checkpoint",
+        "checkpoint",
+        "target",
+    ]
+    assert [c["week"] for c in checkins] == [0, 14, 28, 42]
+    assert checkins[0]["date"] == SEED_START_DATE.isoformat()
+    assert checkins[-1]["date"] == SEED_TARGET_DATE.isoformat()
+    # Each reports on the stretch since the last, never on "the week".
+    assert [c["period_weeks"] for c in checkins] == [0, 14, 14, 14]
+
+
+def test_a_check_in_is_satisfied_by_an_entry_near_its_date(client):
+    goal = create_seed_goal(client)
+    client.post(
+        "/api/progress",
+        json={"date": SEED_START_DATE.isoformat(), "weight_kg": 95.0},
+        headers=as_user(),
+    )
+
+    summary = client.get("/api/metrics/summary", headers=as_user()).json()
+    start = summary["checkins"][0]
+
+    assert start["status"] == "done"
+    assert start["entry_id"] is not None
+    assert start["target_weight_kg"] == goal["start_weight_kg"]
+
+
+def test_no_goal_means_no_check_ins(client):
+    summary = client.get("/api/metrics/summary", headers=as_user()).json()
+    assert summary["checkins"] == []
+
+
 def test_a_target_date_before_the_start_is_rejected(client):
     response = client.post(
         "/api/goals",

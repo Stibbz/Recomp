@@ -117,6 +117,118 @@ main {
   color: var(--text-2);
 }
 
+/* The title's own line, so an info disclosure or a toggle can sit beside it
+   without pushing the card down. */
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 22px;
+  /* The anchor for an opened info panel, which floats below the head rather
+     than opening inside this row -- a <details> that expands in place would
+     squeeze the title into a one-word column beside it. */
+  position: relative;
+}
+
+.section-head .section-title {
+  flex: 1 1 auto;
+}
+
+.section-head .section-title {
+  margin-bottom: 7px;
+}
+
+/* ---------- information, on request ---------- */
+
+/* Closed by default and open in place. The rules behind a mark are worth a lot
+   the first time and nothing every time after, so they get a target rather
+   than permanent screen space. */
+.info {
+  margin: 0 4px 7px;
+}
+
+.info > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* The visible dot is 20px; the target around it is a real one. */
+  width: 44px;
+  height: 28px;
+  margin: -4px -12px -4px 0;
+}
+
+.info > summary::-webkit-details-marker {
+  display: none;
+}
+
+.info-dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--text-2);
+  color: var(--text-2);
+  font-size: 12px;
+  font-style: italic;
+  font-weight: 590;
+  line-height: 1;
+}
+
+.info[open] .info-dot {
+  background: var(--interactive);
+  border-color: var(--interactive);
+  color: var(--interactive-ink);
+}
+
+.info > summary:active .info-dot {
+  opacity: 0.5;
+}
+
+.info-body {
+  background: var(--surface-2);
+  border-radius: var(--r-lg);
+  padding: 14px 16px;
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+/* Inside a section head it floats over what follows instead of pushing the
+   page around: an explanation is read and dismissed, and content that jumps
+   down and back up again costs the reader their place. */
+.section-head .info {
+  position: static;
+  margin: 0;
+}
+
+.section-head .info-body {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.28);
+}
+
+.info-body p {
+  margin: 0 0 10px;
+}
+
+.info-body p:last-child {
+  margin-bottom: 0;
+}
+
+.info-body strong {
+  color: var(--text);
+  font-weight: 590;
+}
+
 /* ---------- grouped list ---------- */
 
 .card {
@@ -127,6 +239,21 @@ main {
 
 .card + .card {
   margin-top: 12px;
+}
+
+/* The goal's own name, at the head of the list that is its contents. Not a
+   .section-title: that is a category label in small caps, and this is something
+   a person chose to call their plan. */
+.card-title {
+  margin: 0;
+  padding: 13px 16px 11px;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.card-title + .row {
+  border-top: 0.5px solid var(--separator);
 }
 
 .row {
@@ -373,6 +500,41 @@ input:focus-visible {
 
 /* ---------- dots ---------- */
 
+/* ---------- mandatory check-ins ---------- */
+
+/* The one place in the app that is allowed to be insistent. A checkpoint's
+   photo can only be taken at the checkpoint -- miss the week and that
+   comparison is gone for good -- so an overdue check-in gets a heavier banner
+   than anything else here. Still not red: §8.1 reserves that for data quality
+   and destructive actions, and a missed measurement is neither. */
+.banner-urgent {
+  border-left-width: 4px;
+  border-left-color: var(--caution);
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.banner-urgent strong {
+  color: var(--text);
+}
+
+.checkin-when {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.checkin-due,
+.checkin-overdue {
+  color: var(--caution);
+  font-weight: 590;
+}
+
+.checkin-done {
+  color: var(--positive);
+}
+
 .dot {
   display: inline-block;
   width: 8px;
@@ -380,6 +542,19 @@ input:focus-visible {
   border-radius: 50%;
   vertical-align: middle;
   margin-right: 7px;
+}
+
+.dot-due,
+.dot-overdue {
+  background: var(--caution);
+}
+
+.dot-done {
+  background: var(--positive);
+}
+
+.dot-upcoming {
+  background: var(--separator);
 }
 
 .dot-good {
@@ -462,6 +637,13 @@ input:focus-visible {
 .btn-quiet {
   background: var(--surface);
   color: var(--interactive);
+}
+
+/* A quiet button INSIDE a card is --surface on --surface: invisible, and it
+   reads as a stray line of bold text rather than a control. One step up puts
+   the edge back. */
+.btn-quiet.on-card {
+  background: var(--surface-2);
 }
 
 /* ---------- disclosure ---------- */

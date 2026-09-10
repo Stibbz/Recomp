@@ -20,14 +20,22 @@ export function NavBar({
 
 export function Section({
   title,
+  action,
   children,
 }: {
   title?: string;
+  /** Sits on the title's line — an info disclosure, a "show all" toggle. */
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section className="section">
-      {title ? <p className="section-title">{title}</p> : null}
+      {title || action ? (
+        <div className="section-head">
+          {title ? <p className="section-title">{title}</p> : <span />}
+          {action}
+        </div>
+      ) : null}
       {children}
     </section>
   );
@@ -59,6 +67,32 @@ export function Row({
   );
 }
 
+/* An explanation that stays out of the way until it is wanted.
+ *
+ * The rules behind a mark matter enormously the first time you meet one and
+ * never again, so they earn a small target rather than a paragraph on screen.
+ * A <details> rather than a hover tooltip: this is a phone first, and there is
+ * no hover on a phone. */
+export function InfoButton({
+  label,
+  children,
+}: {
+  /** What the explanation is about — read out instead of a bare "i". */
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <details className="info">
+      <summary aria-label={label} title={label}>
+        <span className="info-dot" aria-hidden="true">
+          i
+        </span>
+      </summary>
+      <div className="info-body">{children}</div>
+    </details>
+  );
+}
+
 export function ConfidenceDot({ level }: { level: Confidence }) {
   return <span className={`dot dot-${level}`} aria-hidden="true" />;
 }
@@ -66,12 +100,19 @@ export function ConfidenceDot({ level }: { level: Confidence }) {
 export function Banner({
   children,
   onDismiss,
+  urgent = false,
 }: {
   children: ReactNode;
   onDismiss?: () => void;
+  /** For the one thing in the app with a deadline: a mandatory check-in whose
+   *  date is here. Heavier, and deliberately not dismissible. */
+  urgent?: boolean;
 }) {
   return (
-    <div className="banner" role="status">
+    <div
+      className={urgent ? "banner banner-urgent" : "banner"}
+      role={urgent ? "alert" : "status"}
+    >
       <div>{children}</div>
       {onDismiss ? (
         <button type="button" onClick={onDismiss}>

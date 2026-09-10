@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, SessionExpired } from "./api/client";
 import type {
+  Checkin,
   DailyLog,
   Goal,
   IngestStatus,
@@ -34,6 +35,10 @@ export default function App() {
   const [settings, setSettings] = useState(false);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /* A check-in started from the Goal tab opens the form on Progress, where the
+   * form lives. Held here rather than in either screen: it is a hand-off
+   * between two tabs, and neither owns it. */
+  const [checkin, setCheckin] = useState<Checkin | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -125,6 +130,8 @@ export default function App() {
             trend={data.trend}
             entries={data.entries}
             showBodyfat={data.me.show_bodyfat}
+            openCheckin={checkin}
+            onCheckinOpened={() => setCheckin(null)}
             onReload={() => void load()}
           />
         ) : null}
@@ -139,12 +146,22 @@ export default function App() {
           <GoalScreen
             goal={activeGoal}
             summary={data.summary}
+            trend={data.trend}
             onSettings={() => setSettings(true)}
+            onCheckin={(c) => {
+              setCheckin(c);
+              setTab("progress");
+            }}
             onReload={() => void load()}
           />
         ) : null}
         {tab === "data" ? (
-          <DataScreen days={data.days} onReload={() => void load()} />
+          <DataScreen
+            days={data.days}
+            goal={activeGoal}
+            opening={data.tdee.opening}
+            onReload={() => void load()}
+          />
         ) : null}
       </main>
 
