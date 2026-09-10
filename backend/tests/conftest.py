@@ -6,7 +6,7 @@ import pytest
 
 from app.services.tdee import DailyRecord
 
-#: BUILD_SPEC §11 Phase 2 / HANDOVER §2.5 -- user 1's seed goal.
+#: BUILD_SPEC §11 Phase 2 / §3.5 -- user 1's seed goal.
 #: 2026-09-14 is a Monday, so goal weeks align with ISO weeks.
 SEED_START_DATE = date(2026, 9, 14)
 SEED_START_WEIGHT = 94.0

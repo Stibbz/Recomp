@@ -4,9 +4,10 @@ Body-recomposition tracker (weight / TDEE / goals) for two users, at
 `health.draak.org`. FastAPI + SQLite backend, React 18 + Vite PWA served by
 FastAPI at `/`, behind Traefik + Authentik forward-auth.
 
-Specs: `BUILD_SPEC.md` is **authoritative**; `HANDOVER.md` is requirements
-background; `README.md` carries the deploy runbook and build status;
-`BACKLOG.md` lists API/UI gaps, inconsistencies and designs still needed.
+Specs: `BUILD_SPEC.md` is **authoritative** (appendices A and B hold the Phase 0
+recon of the live stack and the reconciliation); `README.md` carries the deploy
+runbook and build status; `BACKLOG.md` lists API/UI gaps, inconsistencies and
+designs still needed.
 
 ## Commands
 
