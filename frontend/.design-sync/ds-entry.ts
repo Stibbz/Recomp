@@ -16,6 +16,7 @@ export {
   Card,
   Row,
   ConfidenceDot,
+  InfoButton,
   Banner,
   Empty,
   Meter,
@@ -24,6 +25,7 @@ export {
 export { Sparkline } from "../src/components/charts/Sparkline";
 export { TdeeChart } from "../src/components/charts/TdeeChart";
 export { TrendChart } from "../src/components/charts/TrendChart";
+export { PlanChart } from "../src/components/charts/PlanChart";
 
 export { Compare } from "../src/components/Compare";
 export { EntryForm } from "../src/components/EntryForm";

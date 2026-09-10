@@ -50,7 +50,8 @@ with a measure for attention. Do not use a metric hue for a button, or
 `--interactive` for a data series.
 
 **Classes worth knowing**: `.app`, `.section`, `.section-title`, `.card`,
-`.row`, `.row-label`, `.row-sub`, `.row-value`, `.row-tappable`, `.headline`,
+`.card-title`, `.row`, `.row-label`, `.row-sub`, `.row-value`, `.row-tappable`,
+`.headline`,
 `.value`, `.unit`, `.caption`, `.num` (tabular figures — put it on any number),
 `.pad`, `.btn`, `.btn-quiet`, `.btn-danger`, `.btn-row`, `.nav-action`,
 `.chip`, `.chip-row`, `.tabs`, `.tab`, `.link`, `.empty`, `.banner`,
@@ -69,8 +70,9 @@ What happens on its own, given the composition in "Idiomatic composition":
   that same column.
 - At **≥900px** the `.tabs` bottom bar becomes a left rail `--rail-w` wide, and
   `.app` is offset by it. **`.tabs` must be a direct child of `.app`** — the
-  offset is `.app:has(> .tabs)`, so nesting the tab bar in a wrapper silently
-  breaks the desktop layout while leaving mobile fine.
+  offset is on `.app` and is taken back off by `.app:not(:has(> .tabs))` (for
+  the screens that render no tab bar), so nesting the tab bar in a wrapper puts
+  the content under the rail on desktop while leaving mobile fine.
 - On **pointer devices** (`hover: hover` and `pointer: fine`) rows and controls
   tighten from 44px to 38px, body type drops 17px → 16px, `.btn` stops filling
   its column, and everything gains a hover state.
@@ -121,6 +123,11 @@ authoritative — the responsive rules above all live in its final section.
 `Section` provides the horizontal padding and vertical rhythm; `Card` is the
 grouped surface; `Row` is the label/value line inside it. That nesting —
 `Section > Card > Row` — is the backbone of every screen in this app.
+
+`.section-title` is the small-caps category label *above* a card;
+`.card-title` is a name *inside* one, at the head of the rows that belong to
+it. Reach for the second when the list has an identity a person chose (a named
+plan, a saved filter), the first when it is a category.
 
 ## Notes on specific parts
 

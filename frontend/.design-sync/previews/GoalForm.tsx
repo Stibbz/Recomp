@@ -33,6 +33,9 @@ const checkpoint = (
 
 const EXISTING = {
   id: 1,
+  // A named plan, so the two cells differ in the field that was just added:
+  // New shows the placeholder, Editing shows a name someone actually chose.
+  name: "Slow cut",
   start_date: "2025-07-07",
   start_weight_kg: 88.4,
   target_weight_kg: 80.0,
