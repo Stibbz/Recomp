@@ -1,4 +1,5 @@
 import type { TdeePoint } from "../../api/types";
+import { chartHeight, useChartWidth } from "../../lib/chartsize";
 import { trustColor } from "../../lib/trust";
 
 /* The convergence curve: what the estimate said on each earlier day, with its
@@ -12,14 +13,22 @@ import { trustColor } from "../../lib/trust";
  * Hand-written SVG: a chart library is 100KB+ gzipped to draw a line and a
  * ribbon, and it would fight the type and colour system on every axis label. */
 
-const W = 320;
-const H = 160;
+/* See `lib/chartsize.ts`: the viewBox is the card's measured width, so the ink
+ * keeps its intended size instead of being magnified on a desktop column. */
+const W_MIN = 320;
+const H_MIN = 160;
+const H_MAX = 240;
+const H_RATIO = 0.37;
 const PAD = { top: 12, right: 10, bottom: 20, left: 42 };
 
 export function TdeeChart({ points }: { points: TdeePoint[] }) {
+  const [box, W] = useChartWidth(W_MIN);
+  const H = chartHeight(W, H_MIN, H_MAX, H_RATIO);
+
   const usable = points.filter(
     (p): p is TdeePoint & { value: number } => p.value !== null,
   );
+  // After the hooks, never before them.
   if (usable.length < 2) return null;
 
   const bounds = usable.flatMap((p) => [
@@ -49,74 +58,80 @@ export function TdeeChart({ points }: { points: TdeePoint[] }) {
   const last = usable[usable.length - 1];
 
   return (
-    <svg
-      className="chart"
-      viewBox={`0 0 ${W} ${H}`}
-      role="img"
-      aria-label="TDEE estimate over time, with its margin of error narrowing"
-    >
-      {ticks.map((t) => (
-        <g key={t}>
-          <line
-            x1={PAD.left}
-            x2={W - PAD.right}
-            y1={y(t)}
-            y2={y(t)}
-            stroke="var(--grid)"
-            strokeWidth="0.5"
-          />
-          <text
-            x={PAD.left - 6}
-            y={y(t) + 3.5}
-            textAnchor="end"
-            fontSize="9"
-            fill="var(--text-2)"
-            style={{ fontVariantNumeric: "tabular-nums" }}
-          >
-            {Math.round(t)}
-          </text>
-        </g>
-      ))}
+    <div className="chart-box" ref={box}>
+      <svg
+        className="chart"
+        viewBox={`0 0 ${W} ${H}`}
+        role="img"
+        aria-label="TDEE estimate over time, with its margin of error narrowing"
+      >
+        {ticks.map((t) => (
+          <g key={t}>
+            <line
+              x1={PAD.left}
+              x2={W - PAD.right}
+              y1={y(t)}
+              y2={y(t)}
+              stroke="var(--grid)"
+              strokeWidth="0.5"
+            />
+            <text
+              x={PAD.left - 6}
+              y={y(t) + 3.5}
+              textAnchor="end"
+              fontSize="10"
+              fill="var(--text-2)"
+              style={{ fontVariantNumeric: "tabular-nums" }}
+            >
+              {Math.round(t)}
+            </text>
+          </g>
+        ))}
 
-      <path d={`M${band.join(" L")} Z`} fill="var(--text-2)" fillOpacity="0.12" />
-
-      {/* One segment per step so the line can carry the trust colour along its
-          length -- the whole story is that the left end is not to be believed. */}
-      {usable.slice(1).map((p, i) => (
-        <line
-          key={p.date}
-          x1={x(i)}
-          y1={y(usable[i].value)}
-          x2={x(i + 1)}
-          y2={y(p.value)}
-          stroke={trustColor(p.trust)}
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-      ))}
-
-      <circle
-        cx={x(usable.length - 1)}
-        cy={y(last.value)}
-        r="3"
-        fill={trustColor(last.trust)}
-      />
-
-      {[0, usable.length - 1].map((i) => (
-        <text
-          key={i}
-          x={x(i)}
-          y={H - 6}
-          textAnchor={i === 0 ? "start" : "end"}
-          fontSize="9"
+        <path
+          d={`M${band.join(" L")} Z`}
           fill="var(--text-2)"
-        >
-          {new Date(usable[i].date + "T00:00:00").toLocaleDateString(undefined, {
-            day: "numeric",
-            month: "short",
-          })}
-        </text>
-      ))}
-    </svg>
+          fillOpacity="0.12"
+        />
+
+        {/* One segment per step so the line can carry the trust colour along its
+            length -- the whole story is that the left end is not to be believed. */}
+        {usable.slice(1).map((p, i) => (
+          <line
+            key={p.date}
+            x1={x(i)}
+            y1={y(usable[i].value)}
+            x2={x(i + 1)}
+            y2={y(p.value)}
+            stroke={trustColor(p.trust)}
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+        ))}
+
+        <circle
+          cx={x(usable.length - 1)}
+          cy={y(last.value)}
+          r="3.4"
+          fill={trustColor(last.trust)}
+        />
+
+        {[0, usable.length - 1].map((i) => (
+          <text
+            key={i}
+            x={x(i)}
+            y={H - 6}
+            textAnchor={i === 0 ? "start" : "end"}
+            fontSize="10"
+            fill="var(--text-2)"
+          >
+            {new Date(usable[i].date + "T00:00:00").toLocaleDateString(
+              undefined,
+              { day: "numeric", month: "short" },
+            )}
+          </text>
+        ))}
+      </svg>
+    </div>
   );
 }

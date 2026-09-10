@@ -26,6 +26,10 @@
   --bg: #151210;
   --surface: #201b18;
   --surface-2: #2a2320;
+  /* One step further than --surface-2, for hovering something already sitting
+     on it (a data cell, a picker chip). Toward the ink in both palettes, so it
+     lightens on dark and darkens on light rather than tracking one direction. */
+  --surface-hover: #342c28;
   --separator: rgba(246, 243, 241, 0.09);
   --text: #f6f3f1;
   --text-2: rgba(246, 243, 241, 0.5);
@@ -71,6 +75,16 @@
   --r-md: 10px;
   --nav-h: 44px;
   --tab-h: 49px;
+
+  /* layout -- the phone design is the design; these three are what it is
+     allowed to grow into. `--content-max` is the reading column, wide enough
+     that a card breathes on a monitor and narrow enough that a label and its
+     value on opposite ends of a `.row` still read as one line. `--gutter` is
+     the 16px edge every screen already used, named so the centering maths can
+     refer to it. `--rail-w` is the desktop tab bar. */
+  --content-max: 680px;
+  --gutter: 16px;
+  --rail-w: 232px;
 }
 
 /* --- light -------------------------------------------------------------
@@ -83,6 +97,7 @@
     --bg: #f5f3f1;
     --surface: #ffffff;
     --surface-2: #ebe8e5;
+    --surface-hover: #ddd8d3;
     --separator: rgba(30, 24, 20, 0.12);
     --text: #171310;
     --text-2: rgba(30, 24, 20, 0.55);
@@ -110,6 +125,7 @@
   --bg: #f5f3f1;
   --surface: #ffffff;
   --surface-2: #ebe8e5;
+  --surface-hover: #ddd8d3;
   --separator: rgba(30, 24, 20, 0.12);
   --text: #171310;
   --text-2: rgba(30, 24, 20, 0.55);

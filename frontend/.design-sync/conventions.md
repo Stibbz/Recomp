@@ -36,7 +36,12 @@ utility framework. There is none here.
 `--habit-weight`, `--habit-food`, `--habit-missed`, `--habit-partial-alpha`;
 status `--positive`, `--caution`, `--danger`, `--danger-soft`; chart ink
 `--grid`, `--fill-ahead`, `--fill-behind`; metrics `--font`, `--r-md`,
-`--r-lg`, `--nav-h`, `--tab-h`.
+`--r-lg`, `--nav-h`, `--tab-h`; layout `--content-max`, `--gutter`,
+`--rail-w`; hover `--surface-hover`.
+
+`--surface-hover` is one step past `--surface-2`, for hovering something that
+already sits on it. Elements with no background of their own hover to
+`--surface-2` instead.
 
 **The colour rule has two halves.** `--metric-*` says *what* is being measured
 — dietary energy, weight, energy balance — and never how good it is. Interactive
@@ -50,6 +55,30 @@ with a measure for attention. Do not use a metric hue for a button, or
 `.pad`, `.btn`, `.btn-quiet`, `.btn-danger`, `.btn-row`, `.nav-action`,
 `.chip`, `.chip-row`, `.tabs`, `.tab`, `.link`, `.empty`, `.banner`,
 `.chart`, `.chart-legend`, `.swatch`, `.swatch-trend`, `.swatch-goal`.
+
+## Responsive: the kit handles it — do not re-implement it
+
+This is a mobile-first kit that adapts itself. **Do not add your own max-width
+wrapper, media queries, or desktop navigation** — you will fight the stylesheet
+and end up with two competing layouts.
+
+What happens on its own, given the composition in "Idiomatic composition":
+
+- `Section` centres itself, capping its content at `--content-max` (680px) with
+  `--gutter` either side. `NavBar` spans the viewport but aligns its contents to
+  that same column.
+- At **≥900px** the `.tabs` bottom bar becomes a left rail `--rail-w` wide, and
+  `.app` is offset by it. **`.tabs` must be a direct child of `.app`** — the
+  offset is `.app:has(> .tabs)`, so nesting the tab bar in a wrapper silently
+  breaks the desktop layout while leaving mobile fine.
+- On **pointer devices** (`hover: hover` and `pointer: fine`) rows and controls
+  tighten from 44px to 38px, body type drops 17px → 16px, `.btn` stops filling
+  its column, and everything gains a hover state.
+
+Those are two independent axes on purpose: a tablet gets the rail and keeps
+touch-sized targets; a small desktop window keeps the bottom bar and gets hover.
+If you need a breakpoint of your own, match these two — `min-width: 900px` for
+structure, `(hover: hover) and (pointer: fine)` for density.
 
 ## The one hard rule: red is almost never allowed
 
@@ -67,7 +96,8 @@ how good it looks.
 - `components/<group>/<Name>/<Name>.d.ts` — the real prop contract.
 - `components/<group>/<Name>/<Name>.prompt.md` — per-component usage.
 
-Read the stylesheet before styling anything. It is 18 KB and it is authoritative.
+Read the stylesheet before styling anything. It is 26 KB and it is
+authoritative — the responsive rules above all live in its final section.
 
 ## Idiomatic composition
 
@@ -96,7 +126,10 @@ grouped surface; `Row` is the label/value line inside it. That nesting —
 
 - **Charts render nothing below two usable points.** `Sparkline`, `TrendChart`
   and `TdeeChart` each return `null` rather than an empty axis. Pair them with
-  an `Empty` for the sparse case.
+  an `Empty` for the sparse case. They also **measure their container** and draw
+  at its real pixel width, so a wider card gets a wider, flatter chart at the
+  same label and stroke size — never a magnified one. Give them room; don't set
+  a width on the chart itself.
 - **`Meter` takes an optional `color`.** Without it you get `--metric-weight`
   (its default use is progress toward a weight target); with it, a value's
   position along a scale, as the TDEE trust bar does.

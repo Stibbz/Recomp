@@ -59,6 +59,24 @@ is intentionally unset. If a preview ever renders blank, context is not the caus
   fails inside it with a network-allowlist 403. The browser must be installed
   by the user from their own terminal, or via `pacman -S chromium`. Both
   `package-validate.mjs` and `package-capture.mjs` honour `DS_CHROMIUM_PATH`.
+- **The full chromium binary cannot launch in Claude's sandbox** — it opens a
+  unix socket for its process singleton and dies on
+  `process_singleton_posix.cc: socket() failed: Operation not permitted`
+  (SIGABRT, before any page loads). The **headless shell** has no singleton and
+  works. Always export:
+  ```
+  DS_CHROMIUM_PATH=~/.cache/ms-playwright/chromium_headless_shell-<rev>/chrome-headless-shell-linux64/chrome-headless-shell
+  ```
+  Without it, playwright picks `chromium-<rev>/chrome-linux64/chrome` and every
+  render gate fails with a stack trace that looks like a browser-install problem
+  but is not. `.ds-sync/node_modules` carries playwright 1.63.0, which pins
+  chromium revision 1243 — matching the cache; check `browsers.json` if that
+  ever drifts.
+- **Shell interpreters are blocked by the managed policy** (`node -e`,
+  `python3 -`, `bash -c` reading from stdin). Inspect `.render-check.json` and
+  other build JSON with the Read tool or `grep`, not a `node -e` one-liner —
+  the call is denied outright, which reads like a tooling failure if you are
+  not expecting it.
 - `npm` 12 blocks esbuild's postinstall, which is harmless: the
   `@esbuild/linux-x64` package ships the binary and it runs fine.
 - Node 26 / npm 12 at time of writing.
@@ -155,8 +173,41 @@ fix is raising the dark `--text-2` to `0.6`; nothing else depends on the value.
 - `EntryForm showBodyfat={false}` omits the **collapsed `<details>` disclosure**,
   not a plain field. With it on, body fat ships collapsed by design (§12.3).
 
+## The responsive layer (added Sep 2026)
+
+`app.css` gained a desktop layer: `.section`/`.nav-inner`/`.banner` centre on
+`--content-max`, `.tabs` becomes a left rail at `min-width: 900px`, and
+`(hover: hover) and (pointer: fine)` tightens targets and adds hover states.
+Two consequences for a sync:
+
+- **The rail offset is `.app:not(:has(> .tabs))`.** `Compare`/`EntryForm`/
+  `GoalForm` render no tab bar, so `:has` is what stops them getting a 232px
+  empty gutter. If a future converter change wraps cards in an extra div
+  between `.app` and `.tabs`, the desktop offset silently breaks.
+- **Charts measure their own container** (`lib/chartsize.ts` +
+  `.chart-box`) and draw at its real pixel width instead of scaling a fixed
+  320-unit viewBox. So chart height now depends on cell width. In
+  `_screenshots/review/<Name>.png` the per-cell rows have a **fixed** height,
+  so the shorter charts leave large blank areas below them — that is the review
+  sheet's layout, not a broken card. Grade from `_screenshots/<group>__<Name>.png`
+  (the real grid card) when the review sheet looks suspiciously empty.
+
 ## Re-sync risks
 
+- **Changing a component's *implementation* does not invalidate its grade.**
+  `sourceKeys` track the authored preview `.tsx` and preview-affecting config,
+  so a rewrite of `TrendChart.tsx` lands as `bundle`/`styling` churn: the driver
+  reports every component `unchanged`, `pendingGrade: []`, and capture
+  `skipped: empty_worklist`, while `upload.any` is still true. That is correct
+  behaviour, not a bug — but it means **the machinery will not ask you to look
+  at a component whose rendering you just rewrote.** After any edit to a
+  component's own source, spot-check it deliberately:
+  ```
+  node .ds-sync/package-capture.mjs --out ./ds-bundle \
+    --components A,B --spot-check-components A,B
+  ```
+  The Sep 2026 responsive run did exactly this for the three charts; all nine
+  cells still graded `good`.
 - **The barrel drifts.** `.design-sync/ds-entry.ts` is hand-maintained. A
   component added to `src/components/` will not appear in the design system
   until it is added there *and* to `cfg.componentSrcMap`. Diff the barrel

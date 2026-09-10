@@ -1,3 +1,4 @@
+import { chartHeight, useChartWidth } from "../../lib/chartsize";
 import type { TrendPoint } from "../../api/types";
 
 /* The signature element (BUILD_SPEC §8.1): weight trend against the goal line,
@@ -8,8 +9,13 @@ import type { TrendPoint } from "../../api/types";
  * Both series arrive on one date axis from /api/metrics/trend, so every
  * comparison here is a per-index one; there is no date join to get wrong. */
 
-const W = 320;
-const H = 172;
+/** The narrow-phone width, used for the first paint until the card is measured
+ *  (`lib/chartsize.ts`). The padding is in real pixels at every width, so the
+ *  left gutter stays exactly wide enough for a "95.4" axis label. */
+const W_MIN = 320;
+const H_MIN = 172;
+const H_MAX = 260;
+const H_RATIO = 0.4;
 const PAD = { top: 12, right: 10, bottom: 20, left: 40 };
 
 /** How far past the last reading the goal line keeps running. The API returns
@@ -78,11 +84,15 @@ export function TrendChart({
   points: TrendPoint[];
   losing?: boolean;
 }) {
+  const [box, W] = useChartWidth(W_MIN);
+  const H = chartHeight(W, H_MIN, H_MAX, H_RATIO);
+
   const points = windowPoints(all);
   const values = points
     .flatMap((p) => [p.trend, p.goal, p.raw])
     .filter((v): v is number => v !== null);
 
+  // After the hooks, never before them.
   if (values.length < 2 || points.length < 2) return null;
 
   const lo = Math.min(...values);
@@ -128,84 +138,86 @@ export function TrendChart({
   );
 
   return (
-    <svg
-      className="chart"
-      viewBox={`0 0 ${W} ${H}`}
-      role="img"
-      aria-label="Weight trend against the goal line"
-    >
-      {ticks.map((t) => (
-        <g key={t}>
-          <line
-            x1={PAD.left}
-            x2={W - PAD.right}
-            y1={y(t)}
-            y2={y(t)}
-            stroke="var(--grid)"
-            strokeWidth="0.5"
+    <div className="chart-box" ref={box}>
+      <svg
+        className="chart"
+        viewBox={`0 0 ${W} ${H}`}
+        role="img"
+        aria-label="Weight trend against the goal line"
+      >
+        {ticks.map((t) => (
+          <g key={t}>
+            <line
+              x1={PAD.left}
+              x2={W - PAD.right}
+              y1={y(t)}
+              y2={y(t)}
+              stroke="var(--grid)"
+              strokeWidth="0.5"
+            />
+            <text
+              x={PAD.left - 6}
+              y={y(t) + 3.5}
+              textAnchor="end"
+              fontSize="10"
+              fill="var(--text-2)"
+              style={{ fontVariantNumeric: "tabular-nums" }}
+            >
+              {t.toFixed(1)}
+            </text>
+          </g>
+        ))}
+
+        {fillRuns(points, losing).map((run) => (
+          <path
+            key={`${run.from}-${run.to}`}
+            d={area(run)}
+            fill={run.ahead ? "var(--positive)" : "var(--caution)"}
+            fillOpacity="0.08"
+            stroke="none"
           />
-          <text
-            x={PAD.left - 6}
-            y={y(t) + 3.5}
-            textAnchor="end"
-            fontSize="9"
-            fill="var(--text-2)"
-            style={{ fontVariantNumeric: "tabular-nums" }}
-          >
-            {t.toFixed(1)}
-          </text>
-        </g>
-      ))}
+        ))}
 
-      {fillRuns(points, losing).map((run) => (
         <path
-          key={`${run.from}-${run.to}`}
-          d={area(run)}
-          fill={run.ahead ? "var(--positive)" : "var(--caution)"}
-          fillOpacity="0.08"
-          stroke="none"
+          d={line((p) => p.goal)}
+          fill="none"
+          stroke="var(--text-2)"
+          strokeWidth="1.1"
+          strokeDasharray="3.5 3.5"
         />
-      ))}
-
-      <path
-        d={line((p) => p.goal)}
-        fill="none"
-        stroke="var(--text-2)"
-        strokeWidth="1"
-        strokeDasharray="3 3"
-      />
-      <path
-        d={line((p) => p.trend)}
-        fill="none"
-        stroke="var(--metric-weight)"
-        strokeWidth="2"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-      {lastTrend >= 0 ? (
-        <circle
-          cx={x(lastTrend)}
-          cy={y(points[lastTrend].trend as number)}
-          r="3"
-          fill="var(--metric-weight)"
+        <path
+          d={line((p) => p.trend)}
+          fill="none"
+          stroke="var(--metric-weight)"
+          strokeWidth="2.2"
+          strokeLinejoin="round"
+          strokeLinecap="round"
         />
-      ) : null}
+        {lastTrend >= 0 ? (
+          <circle
+            cx={x(lastTrend)}
+            cy={y(points[lastTrend].trend as number)}
+            r="3.4"
+            fill="var(--metric-weight)"
+          />
+        ) : null}
 
-      {[0, points.length - 1].map((i) => (
-        <text
-          key={i}
-          x={x(i)}
-          y={H - 6}
-          textAnchor={i === 0 ? "start" : "end"}
-          fontSize="9"
-          fill="var(--text-2)"
-        >
-          {new Date(points[i].date + "T00:00:00").toLocaleDateString(undefined, {
-            day: "numeric",
-            month: "short",
-          })}
-        </text>
-      ))}
-    </svg>
+        {[0, points.length - 1].map((i) => (
+          <text
+            key={i}
+            x={x(i)}
+            y={H - 6}
+            textAnchor={i === 0 ? "start" : "end"}
+            fontSize="10"
+            fill="var(--text-2)"
+          >
+            {new Date(points[i].date + "T00:00:00").toLocaleDateString(
+              undefined,
+              { day: "numeric", month: "short" },
+            )}
+          </text>
+        ))}
+      </svg>
+    </div>
   );
 }

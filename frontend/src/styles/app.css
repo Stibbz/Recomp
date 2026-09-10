@@ -45,13 +45,19 @@ body {
   border-bottom: 0.5px solid var(--separator);
 }
 
+/* The bar itself spans the viewport -- its blur and hairline are the edge of
+   the app -- while its contents line up with the reading column beneath. Same
+   trick as `.section`: the max-width includes the gutters, so the inner content
+   box lands on --content-max exactly. */
 .nav-inner {
   height: var(--nav-h);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 0 16px;
+  padding: 0 var(--gutter);
+  max-width: calc(var(--content-max) + var(--gutter) * 2);
+  margin-inline: auto;
 }
 
 .nav h1 {
@@ -89,9 +95,13 @@ main {
   padding: 8px 0 calc(var(--tab-h) + env(safe-area-inset-bottom) + 24px);
 }
 
+/* One reading column, centred, at every width. Below --content-max nothing
+   changes: max-width does not bind, the gutters are the 16px they always were.
+   Above it the section stops growing and the auto margins take up the slack. */
 .section {
-  padding: 0 16px;
-  margin: 22px 0 0;
+  padding: 0 var(--gutter);
+  margin: 22px auto 0;
+  max-width: calc(var(--content-max) + var(--gutter) * 2);
 }
 
 .section:first-child {
@@ -386,8 +396,13 @@ input:focus-visible {
 
 /* ---------- banner ---------- */
 
+/* The banner carries its own background, so its gutter has to be margin rather
+   than padding -- hence width rather than max-width alone, which would let the
+   auto margins collapse to zero on a phone and take the gutter with them. */
 .banner {
-  margin: 12px 16px 0;
+  width: calc(100% - var(--gutter) * 2);
+  max-width: var(--content-max);
+  margin: 12px auto 0;
   padding: 12px 14px;
   border-radius: var(--r-md);
   background: var(--surface);
@@ -545,6 +560,12 @@ textarea:focus-visible,
 }
 
 /* ---------- chart ---------- */
+
+/* The box the chart measures itself against (lib/chartsize.ts). It must carry no
+   padding of its own -- its content width IS the viewBox the SVG is drawn in. */
+.chart-box {
+  width: 100%;
+}
 
 .chart {
   width: 100%;
@@ -987,4 +1008,215 @@ textarea:focus-visible,
 
 .confirm-list li + li {
   margin-top: 5px;
+}
+
+/* ==========================================================================
+   Wider screens
+   --------------------------------------------------------------------------
+   The phone layout above is the design, and none of it is replaced here. Three
+   things are adapted, on two deliberately separate axes:
+
+     - width  (min-width): the reading column stops growing; the tab bar becomes
+              a side rail, because a bar pinned to the bottom edge of a monitor
+              is a thumb-reach idiom with no thumb to reach it.
+     - input  (pointer: fine): 44px targets exist for a 10mm fingertip. A cursor
+              is one pixel, so rows tighten and -- the part that actually makes a
+              desktop feel alive -- everything gains a hover state.
+
+   Keeping those apart is the whole trick: a 1024px iPad gets the side rail and
+   keeps every touch target, and a 700px desktop window keeps the bottom bar but
+   still gets hover. Neither is a phone, and they are not the same non-phone.
+   ========================================================================== */
+
+/* ---------- pointer, not finger ---------- */
+
+@media (hover: hover) and (pointer: fine) {
+  /* 17px is an arm's-length phone size; a monitor sits closer to twice that. */
+  body {
+    font-size: 16px;
+  }
+
+  .row,
+  .cell,
+  .chip,
+  .btn,
+  .nav-action,
+  details.disclosure > summary,
+  input[type="text"],
+  input[type="date"],
+  input[type="number"] {
+    min-height: 38px;
+  }
+
+  .row {
+    padding: 9px var(--gutter);
+  }
+
+  /* A button that fills a 680px column reads as a banner, not a button. */
+  .btn {
+    width: auto;
+  }
+
+  .btn-row {
+    max-width: 420px;
+  }
+
+  /* A 3:4 photo well is as tall as the column is wide -- fine at 358px, absurd
+     at 680. These cap the media rather than the column, so the cards around
+     them keep their full width. */
+  .photo-slots {
+    max-width: 460px;
+  }
+
+  .compare {
+    max-width: 420px;
+    margin-inline: auto;
+  }
+
+  .compare-range::-webkit-slider-thumb {
+    width: 30px;
+    height: 30px;
+  }
+
+  .compare-range::-moz-range-thumb {
+    width: 30px;
+    height: 30px;
+  }
+
+  /* Hover. A row that does not answer the cursor reads as disabled, and every
+     :active rule below it was previously the only feedback the app had. */
+  .row-tappable,
+  .tab,
+  .cell,
+  .chip,
+  .btn,
+  details.disclosure > summary {
+    transition: background-color 0.12s ease, color 0.12s ease;
+  }
+
+  /* These sit on nothing, so --surface-2 is a visible step up. */
+  .row-tappable:hover,
+  details.disclosure > summary:hover {
+    background: var(--surface-2);
+  }
+
+  /* These already sit ON --surface-2 (`.cell`, and `.chip` inside a
+     `.picker-row`), so hovering to it would be a no-op. */
+  .cell:hover:not([disabled]),
+  .chip:hover:not([aria-pressed="true"]) {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+
+  .tab:hover:not([aria-current="page"]) {
+    color: var(--text);
+  }
+
+  /* --interactive is near-white ink on dark and near-black on light, so neither
+     a brightness filter nor an opacity change reads as "hover" in both. Mixing
+     toward the page behind it does. */
+  .btn:hover:not([disabled]) {
+    background: color-mix(in srgb, var(--interactive) 86%, var(--bg));
+  }
+
+  .btn-quiet:hover:not([disabled]),
+  .btn-danger:hover:not([disabled]) {
+    background: var(--surface-2);
+  }
+
+  .btn-danger:hover:not([disabled]) {
+    color: var(--danger);
+  }
+
+  .nav-action:hover,
+  .link:hover,
+  .banner button:hover,
+  .photo-thumb:hover,
+  .photo-slot-target:hover:not([disabled]) {
+    opacity: 0.65;
+  }
+}
+
+/* ---------- a window wider than the column, still with a bottom bar ---------- */
+
+/* Between the column cap and the side rail the bar would otherwise stretch its
+   four tabs across the whole window while the content sits centred in 680px. */
+@media (min-width: 620px) {
+  .tabs {
+    padding-inline: calc((100% - 560px) / 2);
+  }
+}
+
+/* ---------- side rail ---------- */
+
+@media (min-width: 900px) {
+  /* Offset for the rail -- but only on the screens that have one. Settings, the
+     loading state and the error state render no tab bar, and :has is how that is
+     known without a class flag in every branch of App.tsx. Where :has is not
+     supported the whole rule drops and those three keep an empty 232px gutter,
+     which is cosmetic rather than broken. */
+  .app {
+    padding-left: var(--rail-w);
+  }
+
+  .app:not(:has(> .tabs)) {
+    padding-left: 0;
+  }
+
+  /* Same fixed element, same JSX, rotated: left/bottom/top pinned with a width
+     turns the bar into a full-height column. */
+  .tabs {
+    top: 0;
+    right: auto;
+    width: var(--rail-w);
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 2px;
+    padding: 14px 12px;
+    background: var(--bg);
+    /* Nothing scrolls under a rail that content sits beside, so the blur is
+       pure cost here. */
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-top: 0;
+    border-right: 0.5px solid var(--separator);
+  }
+
+  .tab {
+    flex: none;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 12px;
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: var(--r-md);
+    font-size: 15px;
+    letter-spacing: 0;
+  }
+
+  .tab svg {
+    width: 21px;
+    height: 21px;
+  }
+
+  .tab[aria-current="page"] {
+    background: var(--surface-2);
+  }
+
+  /* In the bottom bar a tab is a colour change, because a tinted block sitting
+     on the home indicator reads as a button. In the rail it is a row in a list,
+     and a row in a list answers the cursor with a background. */
+  @media (hover: hover) and (pointer: fine) {
+    .tab:hover:not([aria-current="page"]) {
+      background: var(--surface);
+    }
+  }
+
+  /* The bar is gone from the bottom edge, so the room reserved for it goes too.
+     Zero at the top as well: main is the scroll container, and 8px of padding
+     there just lets content show above the sticky nav's blur. */
+  main {
+    padding: 0 0 40px;
+  }
 }
