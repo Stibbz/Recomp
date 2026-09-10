@@ -26,10 +26,17 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* `height`, not `min-height`. main below is the scroll container, and it only
+   becomes one if this box has a definite height to divide up -- with
+   min-height it grows to fit its content instead, main never develops overflow
+   of its own, and the document scrolls behind it. That looks fine until you
+   use a wheel: main is still an overflow:auto scroll container with nothing to
+   scroll, and its `overscroll-behavior: contain` stops the event chaining out
+   to the document, so the wheel does nothing and only the scrollbar works. */
 .app {
   display: flex;
   flex-direction: column;
-  min-height: 100%;
+  height: 100%;
 }
 
 /* ---------- nav bar ---------- */

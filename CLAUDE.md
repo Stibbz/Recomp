@@ -65,6 +65,13 @@ npm run typecheck
   `services/photostore.py`. It bakes the rotation into the pixels; reverse the
   two and every portrait photo is stored sideways with the tag that said so
   discarded. Never pass `exif=` to `Image.save` here — that restores the GPS.
+- **`.app` needs `height: 100%`, not `min-height`.** `main` is the scroll
+  container and only becomes one if its parent has a definite height to divide
+  up. With `min-height` it grows to fit instead, `main` never develops overflow,
+  and the document scrolls behind it — which looks fine until you use a wheel:
+  `main` is still an `overflow-y: auto` box with nothing to scroll, and its
+  `overscroll-behavior: contain` stops the event chaining out, so only dragging
+  the scrollbar works.
 - **A 204 has no content type**, and `api/client.ts` treats a missing
   `application/json` as an expired session. The status check has to come first or
   every successful DELETE reloads the page.
