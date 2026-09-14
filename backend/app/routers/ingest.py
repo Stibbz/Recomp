@@ -19,8 +19,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import get_settings
 from ..db import get_session
 from ..deps import bearer_token, resolve_ingest_token
-from ..models import DailyLog, IngestEvent, utcnow
-from ..services.healthexport import DayValues, PayloadError, parse_payload
+from ..models import DailyLog, DailyMetric, IngestEvent, utcnow
+from ..services.healthexport import (
+    DayValues,
+    MetricValue,
+    PayloadError,
+    parse_payload,
+)
 
 router = APIRouter(tags=["ingest"])
 
@@ -96,6 +101,50 @@ async def upsert_daily_log(
                         stmt.excluded.calories_source,
                     ),
                     else_=DailyLog.calories_source,
+                ),
+                "updated_at": stmt.excluded.updated_at,
+            },
+        )
+    )
+
+
+async def upsert_daily_metric(
+    db: AsyncSession, user_id: int, value: MetricValue, *, source: str = SOURCE_INGEST
+) -> None:
+    """Idempotent on (user_id, date, metric), and manual edits still win.
+
+    No COALESCE here, unlike `upsert_daily_log`: a row exists only when a value
+    was parsed, so there is no partial-payload case to defend against. The
+    manual guard is kept anyway -- nothing writes these by hand yet, and an
+    ingest that quietly overwrites a correction once something does would be
+    found months later, if at all.
+    """
+    now = utcnow()
+    stmt = sqlite_insert(DailyMetric).values(
+        user_id=user_id,
+        date=value.date,
+        metric=value.metric,
+        value=value.value,
+        unit=value.unit,
+        source=source,
+        created_at=now,
+        updated_at=now,
+    )
+    await db.execute(
+        stmt.on_conflict_do_update(
+            index_elements=[DailyMetric.user_id, DailyMetric.date, DailyMetric.metric],
+            set_={
+                "value": case(
+                    (DailyMetric.source == SOURCE_MANUAL, DailyMetric.value),
+                    else_=stmt.excluded.value,
+                ),
+                "unit": case(
+                    (DailyMetric.source == SOURCE_MANUAL, DailyMetric.unit),
+                    else_=stmt.excluded.unit,
+                ),
+                "source": case(
+                    (DailyMetric.source == SOURCE_MANUAL, DailyMetric.source),
+                    else_=stmt.excluded.source,
                 ),
                 "updated_at": stmt.excluded.updated_at,
             },
@@ -230,8 +279,13 @@ async def ingest(request: Request, db: AsyncSession = Depends(get_session)) -> d
 
     for day in result.days:
         await upsert_daily_log(db, token.user_id, day)
+    for value in result.metrics:
+        await upsert_daily_metric(db, token.user_id, value)
 
     written = [d.date.isoformat() for d in result.days]
+    # Counted separately: these dates did not touch daily_logs, and the
+    # staleness banner reads dates_written to mean "a day the maths can use".
+    metrics_written = sorted({v.metric for v in result.metrics})
     # Keyed on rejections, not on whether anything was written. A push that
     # found nothing new in Health is a quiet run, not a failure -- and calling
     # it one would leave the staleness banner unable to tell silence from
@@ -260,6 +314,8 @@ async def ingest(request: Request, db: AsyncSession = Depends(get_session)) -> d
         "status": "received",
         "days_written": len(written),
         "dates": written,
+        "metrics_written": len(result.metrics),
+        "metrics": metrics_written,
         "errors": result.errors,
         "warnings": result.warnings,
     }

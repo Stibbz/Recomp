@@ -90,6 +90,13 @@ npm run typecheck
   `main` is still an `overflow-y: auto` box with nothing to scroll, and its
   `overscroll-behavior: contain` stops the event chaining out, so only dragging
   the scrollbar works.
+- **A metric ingest reporting `days_written: 0` is a success, not a failure.**
+  Only weight and dietary energy have `daily_logs` columns; every other metric
+  in `healthexport.METRICS` lands in `daily_metrics` and is counted under
+  `metrics_written`. Check that field before debugging a "silent" macro push.
+  The table is deliberately unread — macros and steps are collected now so the
+  history exists when something needs it, and `raw_payload` could not serve that
+  purpose because `prune_raw_payloads` keeps only the last 20 per user.
 - **A 204 has no content type**, and `api/client.ts` treats a missing
   `application/json` as an expired session. The status check has to come first or
   every successful DELETE reloads the page.

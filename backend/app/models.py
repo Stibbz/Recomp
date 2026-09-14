@@ -294,6 +294,44 @@ class DailyLog(Base, TimestampMixin):
     )
 
 
+class DailyMetric(Base, TimestampMixin):
+    """A day's figure for a Health metric that has no column on `daily_logs`.
+
+    Long and narrow on purpose. Macros and steps are collected now so the
+    history exists by the time anything reads them, and a column per metric
+    would mean a migration and a model edit for each -- while the whole point of
+    the metric-named payload is that adding one costs nothing but a duplicated
+    Shortcut. `ingest_events.raw_payload` is not a substitute: it is pruned to
+    the last few successful pushes per user, so data kept only there is gone
+    inside a month.
+
+    Weight and dietary energy stay on `daily_logs`. The TDEE maths, the
+    exclusion flags and every metrics endpoint are built on those two columns,
+    and moving them here would buy nothing.
+    """
+
+    __tablename__ = "daily_metrics"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    #: LOCAL calendar date as sent by the phone, never converted to UTC (§5.1).
+    date: Mapped[date] = mapped_column(IsoDate, nullable=False)
+    #: A canonical name from `healthexport.METRICS`, never the phone's spelling.
+    metric: Mapped[str] = mapped_column(Text, nullable=False)
+    value: Mapped[float] = mapped_column(Float, nullable=False)
+    #: Stored alongside the value rather than assumed from the name, so a later
+    #: change to the canonical unit cannot silently reinterpret old rows.
+    unit: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str | None] = mapped_column(Text)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "date", "metric"),
+        Index("ix_daily_metrics_user_metric_date", "user_id", "metric", "date"),
+    )
+
+
 class IngestEvent(Base):
     """Health Auto Export fires and forgets. Without a record of what arrived, a
     silent failure -- expired token, renamed metric after an iOS update, phone

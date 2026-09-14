@@ -574,3 +574,122 @@ def test_one_users_data_never_lands_on_the_other(client, sync_session):
     rows = {r.weight_kg: r.user_id for r in sync_session.scalars(select(DailyLog))}
     assert len(rows) == 2
     assert rows[93.8] != rows[64.2]
+
+
+# --- the metric-named shape ----------------------------------------------
+
+
+def metric_payload(name, values, dates=None, **extra):
+    """One Health quantity, in the shape the generic Shortcut posts. The field
+    names never change with the metric -- that is the entire point of it."""
+    stamp = f"{TODAY.isoformat()} 12:00:00"
+    return {
+        "metric": name,
+        "values": values,
+        "dates": dates or [stamp] * len(values),
+        **extra,
+    }
+
+
+def test_a_macro_reaches_daily_metrics(client, sync_session):
+    from app.models import DailyMetric
+
+    token = issue_token(sync_session)
+
+    response = client.post(
+        "/api/ingest",
+        json=metric_payload("Dietary Carbohydrates", [42, 31.5], unit="g"),
+        headers=auth(token),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["days_written"] == 0, "nothing derives from carbs yet"
+    assert body["metrics_written"] == 1
+    assert body["metrics"] == ["carbohydrates"]
+
+    row = sync_session.scalars(select(DailyMetric)).one()
+    assert row.date == TODAY
+    assert row.metric == "carbohydrates"
+    assert row.value == 73.5
+    assert row.unit == "g"
+    assert row.source == "ingest"
+
+
+def test_a_macro_push_is_idempotent(client, sync_session):
+    from app.models import DailyMetric
+
+    token = issue_token(sync_session)
+    payload = metric_payload("protein", [180])
+
+    client.post("/api/ingest", json=payload, headers=auth(token))
+    client.post("/api/ingest", json=payload, headers=auth(token))
+
+    row = sync_session.scalars(select(DailyMetric)).one()
+    assert row.value == 180
+
+
+def test_a_manual_metric_value_survives_a_later_ingest(client, sync_session):
+    """Nothing writes these by hand yet. When something does, an ingest that
+    silently reverted the correction would be found months later, if at all."""
+    from app.models import DailyMetric
+
+    token = issue_token(sync_session)
+    client.post("/api/ingest", json=metric_payload("protein", [180]), headers=auth(token))
+
+    row = sync_session.scalars(select(DailyMetric)).one()
+    row.value = 210.0
+    row.source = "manual"
+    sync_session.commit()
+
+    client.post("/api/ingest", json=metric_payload("protein", [180]), headers=auth(token))
+
+    sync_session.expire_all()
+    row = sync_session.scalars(select(DailyMetric)).one()
+    assert row.value == 210.0
+    assert row.source == "manual"
+
+
+def test_weight_by_metric_name_still_reaches_daily_logs(client, sync_session):
+    """The generic Shortcut has to replace the old one outright, not sit
+    alongside it."""
+    from app.models import DailyLog, DailyMetric
+
+    token = issue_token(sync_session)
+    client.post(
+        "/api/ingest",
+        json=metric_payload("Body Mass", [93.8], unit="kg"),
+        headers=auth(token),
+    )
+
+    row = sync_session.scalars(select(DailyLog)).one()
+    assert row.weight_kg == 93.8
+    assert row.weight_source == "ingest"
+    assert sync_session.scalars(select(DailyMetric)).all() == []
+
+
+def test_an_unknown_metric_is_400_and_leaves_a_parse_error_row(client, sync_session):
+    token = issue_token(sync_session)
+
+    response = client.post(
+        "/api/ingest", json=metric_payload("dietary_unobtainium", [1]), headers=auth(token)
+    )
+
+    assert response.status_code == 400
+    event = sync_session.scalars(select(IngestEvent)).one()
+    assert event.status == "parse_error"
+    assert "not one of" in event.parse_error
+
+
+def test_one_users_macros_never_land_on_the_other(client, sync_session):
+    from app.models import DailyMetric
+
+    a = issue_token(sync_session, "stibbz")
+    b = issue_token(sync_session, "user2")
+
+    client.post("/api/ingest", json=metric_payload("protein", [180]), headers=auth(a))
+    client.post("/api/ingest", json=metric_payload("protein", [95]), headers=auth(b))
+
+    rows = {r.value: r.user_id for r in sync_session.scalars(select(DailyMetric))}
+    assert len(rows) == 2
+    assert rows[180] != rows[95]

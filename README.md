@@ -275,11 +275,107 @@ loop with per-day date filters; sending the samples keeps the phone side to a
 flat list of actions, and puts the local-date and rollover rules in one tested
 place.
 
+**[CORRECTION — supersedes the `weight_values` shape below.] The payload names
+the metric; the field names never change with it.** One Health quantity per
+request, four fixed fields:
+
 ```
 POST https://health.draak.org/api/ingest
 Authorization: Bearer <that phone's token>
 Content-Type: application/json
 
+{
+  "metric": "Dietary Carbohydrates",
+  "unit": "g",
+  "values": [42, 31.5, 88],
+  "dates":  ["2026-09-14 08:30:00", "2026-09-14 13:10:00",
+             "2026-09-15 19:40:00"]
+}
+```
+
+`weight_values` / `energy_values` made the JSON body metric-specific, so every
+further metric meant new keys in the Shortcut's request-body editor and a new
+branch in the parser. With the name *in* the payload, one Shortcut is built
+once and each further metric is a duplicate of it with a different Health
+sample type picked — nothing on the phone changes but that picker.
+
+`metric` accepts the display name Shortcuts shows, case and punctuation
+insensitive: "Dietary Carbohydrates", `dietary_carbohydrates` and `carbs` are
+one metric. **An unrecognised name is a 400**, never a silent drop — a typo that
+parsed to nothing would look exactly like a working push with an empty week in
+Health, and the phone would repeat it daily. The registry is
+`METRICS` in `services/healthexport.py`:
+
+| `metric` | Unit (default) | Per day | Stored in |
+|---|---|---|---|
+| `weight` | `kg`, `lb`, `g` | earliest reading | `daily_logs.weight_kg` |
+| `dietary_energy` | `kcal`, `kJ`, `cal` | summed | `daily_logs.calories` |
+| `carbohydrates`, `protein`, `fat`, `fiber`, `sugar` | `g`, `mg`, `kg`, `oz` | summed | `daily_metrics` |
+| `steps` | `count` | summed | `daily_metrics` |
+| `sleep` | — (stored as `min`) | segments totalled | `daily_metrics` |
+
+**"Dietary Calories" and "Dietary Energy" are one metric.** Shortcuts labels the
+same HealthKit type differently across iOS versions, so both are aliases of
+`dietary_energy` — pushing both means two shortcuts writing the same column with
+the same numbers. Harmless (the upsert is idempotent) but redundant.
+
+**Sleep is a category sample and needs `end_dates`.** It carries a state
+("Asleep", "In Bed") where a quantity sample carries a number, so there is
+nothing to total — the figure worth keeping is how long each segment lasted,
+which start times alone cannot give. The shortcut needs a fifth field built from
+**Get End Date of Health Sample** inside the loop:
+
+```json
+{"metric": "Sleep",
+ "values":    ["Asleep", "In Bed", "Asleep"],
+ "dates":     ["2026-09-14 23:30:00", "2026-09-14 23:00:00", "2026-09-15 02:00:00"],
+ "end_dates": ["2026-09-15 01:00:00", "2026-09-15 07:00:00", "2026-09-15 05:15:00"]}
+```
+
+A payload without it is refused with that reason rather than stored as
+something that is not sleep duration. `In Bed` and `Awake` are skipped, not
+rejected — Health interleaves them with the asleep states in one stream, and
+counting them would report time spent reading in bed as sleep.
+
+**The night's value is the span from the first moment asleep to the last moment
+awake, not the sum of its segments.** The two differ by the brief wakes between
+them, and the span is the one that answers "how long did I sleep" as a person
+means it. It also suits the source: an iPhone without an Apple Watch quantises
+every timestamp to a 15-minute boundary and cuts a night into schedule-shaped
+pieces, so the seams are largely an artefact while the outer edges are real.
+Summing would inherit every seam; spanning reads only the two ends. A watch
+would add Core/Deep/REM at second precision and make the sum meaningful —
+revisit then, remembering the stored figure would change meaning.
+
+**A night is labelled by the evening it started, and sleep's day boundary is
+noon**, not the 04:00 rollover every other metric uses. At 04:00 a single night
+splits in two: the segment starting 02:00 falls back to the previous date while
+one starting 05:15 does not, so one night is reported as two short ones on
+consecutive days.
+
+Weight and dietary energy keep their `daily_logs` columns — the TDEE maths, the
+exclusion flags and every metrics endpoint are built on them. **Everything else
+lands in `daily_metrics`**, a long narrow table added by migration `0006`:
+nothing reads it yet, and it exists so the history is already there when
+something does. `ingest_events.raw_payload` is not a substitute — it is pruned
+to the last `ingest_raw_retention` (20) successful pushes per user, so data kept
+only there is gone inside a month of daily syncing.
+
+Unknown units are a whole-body reject here, not a per-sample error: the unit
+applies to every sample in the request, so one wrong value would otherwise
+produce N identical error lines.
+
+Several metrics may share one request under `metrics`, which collapses to one
+row per date:
+
+```json
+{"metrics": [{"metric": "weight", "values": [93.8], "dates": ["2026-09-14 07:12:00"]},
+             {"metric": "protein", "values": [180], "dates": ["2026-09-14 19:00:00"]}]}
+```
+
+The original per-metric-key shape still parses, unchanged:
+
+```
 {
   "weight_values": [93.8, 93.6],
   "weight_dates":  ["2026-09-14 07:12:00", "2026-09-15 07:04:00"],
@@ -375,8 +471,22 @@ curl -sS -X POST https://health.draak.org/api/ingest \
 
 ### 7. Build the Shortcut and run it once
 
-Each phone gets a Shortcut that reads today's weight and dietary energy from
-Health and POSTs the contract above. Run it by hand once, then check what landed:
+Each phone gets **one Shortcut per metric**, all identical except for the sample
+type they read and the `metric` / `unit` they send:
+
+1. **Find Health Samples** — Type: the metric, Sort by Start Date, limit off,
+   filtered to the last 7 days.
+2. **Repeat with Each** over the result, collecting `Value` and `Start Date`
+   into two variables (or use the list shorthand on each detail).
+3. **Get Contents of URL** — POST, `Authorization: Bearer <token>`, Request Body
+   **JSON**, four fields: `metric` (text), `unit` (text), `values` (the value
+   list), `dates` (the date list).
+
+Duplicate the shortcut and change step 1's type plus the two text fields to add
+a metric; nothing else moves. Dates must be formatted as local wall-clock with
+no offset (`yyyy-MM-dd HH:mm:ss`).
+
+Run it by hand once, then check what landed:
 
 ```bash
 sudo docker compose exec health sqlite3 /data/app.db \
@@ -384,6 +494,11 @@ sudo docker compose exec health sqlite3 /data/app.db \
 
 sudo docker compose exec health sqlite3 /data/app.db \
   "SELECT raw_payload FROM ingest_events WHERE status='ok' ORDER BY id DESC LIMIT 1;"
+
+# Macros and steps land here, not in daily_logs -- a metric shortcut that
+# reports days_written: 0 is working, not broken.
+sudo docker compose exec health sqlite3 /data/app.db \
+  "SELECT date, metric, value, unit FROM daily_metrics ORDER BY date DESC LIMIT 20;"
 ```
 
 Two rows with `status = 'ok'` and two different `user_id` values means the whole

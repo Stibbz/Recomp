@@ -160,8 +160,15 @@ Short list — the app is tight. Nothing here is user-visible breakage.
 Do not build these before the data does. When the schema grows
 protein/fat/carb/fiber and steps, all of this lands together:
 
-- **Backend first:** columns or a `daily_nutrition` table, an alembic migration,
-  `healthexport.py` parsing, macro targets on `Goal`, and endpoints. Remember
+**Ingest and storage are done** (migration `0006`). The phones post the
+metric-named payload and `daily_metrics` is accumulating carbs/protein/fat/fiber
+/sugar/steps now, so by the time the screens are built there is a real history
+behind them rather than an empty table. Nothing reads it yet — that is the rest
+of this list.
+
+- **Backend first:** ~~columns or a `daily_nutrition` table, an alembic
+  migration, `healthexport.py` parsing~~ — done; what remains is macro targets
+  on `Goal`, and endpoints. Remember
   the house rule — every derived number is computed server-side, so "grams
   left", "% split" and the weekly averages are the API's job, not the screen's.
 - **Then the components**, all of which already have a design in the Claude
