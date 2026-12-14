@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Restore rehearsal (BUILD_SPEC §11 Phase 10).
 #
-# Pulls the health service's data out of the newest restic snapshot into a
+# Pulls the recomp service's data out of the newest restic snapshot into a
 # scratch directory, then checks that what came back is actually usable: the
 # database opens and passes an integrity check, the tables have rows, and every
 # photo row has a file behind it.
@@ -12,13 +12,13 @@
 #
 # Run as root, because the restic repository and its password file are root's:
 #
-#   sudo /home/stibbz/Docker/health/scripts/restore-rehearsal.sh
+#   sudo /home/stibbz/Docker/recomp/scripts/restore-rehearsal.sh
 set -euo pipefail
 
 source /home/stibbz/Scripts/restic/restic_common.sh
 
-SERVICE_PATH="$USERDIR/Docker/health/data"
-SCRATCH="${1:-/tmp/health-restore-rehearsal}"
+SERVICE_PATH="$USERDIR/Docker/recomp/data"
+SCRATCH="${1:-/tmp/recomp-restore-rehearsal}"
 
 require_rclone_serve
 
@@ -43,9 +43,9 @@ fi
 # throwaway container with the scratch directory mounted read-only. The image
 # name is whatever compose built, so ask the running container rather than
 # guessing at a project prefix.
-IMAGE=$(docker inspect -f '{{.Config.Image}}' health 2>/dev/null || true)
+IMAGE=$(docker inspect -f '{{.Config.Image}}' recomp 2>/dev/null || true)
 if [ -z "$IMAGE" ]; then
-    echo "FAIL: cannot resolve the health image -- is the container created?" >&2
+    echo "FAIL: cannot resolve the recomp image -- is the container created?" >&2
     exit 1
 fi
 

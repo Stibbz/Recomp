@@ -16,7 +16,7 @@ from .routers import daily, goals, ingest, me, metrics, progress
 PLACEHOLDER_HTML = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Health</title>
+<title>Recomp</title>
 <style>
   :root { color-scheme: light dark; }
   body { font: 16px/1.6 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
@@ -27,7 +27,7 @@ PLACEHOLDER_HTML = """<!doctype html>
   #who { font-weight: 600; color: #1f8577; }
   ul { padding-left: 1.1rem; }
 </style>
-<h1>Health</h1>
+<h1>Recomp</h1>
 <p>The backend is up. The interface arrives in a later phase.</p>
 <p>Signed in as <span id="who">checking&hellip;</span></p>
 <ul>

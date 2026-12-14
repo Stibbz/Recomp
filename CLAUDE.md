@@ -1,8 +1,24 @@
-# health
+# recomp
 
 Body-recomposition tracker (weight / TDEE / goals) for two users, at
-`health.draak.org`. FastAPI + SQLite backend, React 18 + Vite PWA served by
+`recomp.draak.org`. FastAPI + SQLite backend, React 18 + Vite PWA served by
 FastAPI at `/`, behind Traefik + Authentik forward-auth.
+
+Renamed from `health` on 14 Dec 2026, when `health-hub` took `health.draak.org`
+to serve Apple Health data. Everything moved: hostname `health.draak.org` ->
+`recomp.draak.org`, directory `health/` -> `recomp/`, compose file and service
+key, `container_name`, the bind mount `${USERDIR}/Docker/recomp/data`, the
+Traefik routers (`recomp-ingest` / `recomp-public` / `recomp-ui`, service
+`recomp-svc`), the Access app `Recomp`, and the GitHub repo `Stibbz/Recomp`.
+The database is `data/app.db` and was never renamed. Re-add the PWA to the Home
+Screen at the new address; nothing is cached locally (`sw.js` refuses to cache
+`/api/*`), so no data moves. `BUILD_SPEC.md` still says `health` throughout --
+it is the historical spec and was deliberately left alone.
+
+Nothing posts to `/api/ingest` any more. The phone pushes to the hub, and the
+hub -> `daily_logs` puller does not exist yet, so until it ships this app's
+weight and calorie data only changes by hand. The ingest route and its tokens
+still work; they are just unused.
 
 Specs: `BUILD_SPEC.md` is **authoritative** (appendices A and B hold the Phase 0
 recon of the live stack and the reconciliation); `README.md` carries the deploy
@@ -27,7 +43,7 @@ npm run build                      # tsc -b && vite build -> dist/
 npm run typecheck
 ```
 
-`sudo docker compose up -d --build health` from `~/Docker/` to deploy.
+`sudo docker compose up -d --build recomp` from `~/Docker/` to deploy.
 
 ## Gotchas
 

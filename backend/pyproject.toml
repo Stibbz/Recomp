@@ -1,5 +1,5 @@
 [project]
-name = "health"
+name = "recomp"
 version = "0.1.0"
 description = "Body recomposition tracker"
 requires-python = ">=3.12"

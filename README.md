@@ -174,7 +174,7 @@ same shoulder sits in the same place.
 ### Backup and restore
 
 Covered by the existing `daily_home_backup.sh` restic job — the data lives at
-`~/Docker/health/data`, inside `$USERDIR`, so it goes off-site encrypted with no
+`~/Docker/recomp/data`, inside `$USERDIR`, so it goes off-site encrypted with no
 new configuration. Do not add it to that script's exclude list.
 
 The one gap §10 warns about is closed by a pre-backup hook. The job now runs
@@ -190,7 +190,7 @@ mode, so it is only trustworthy if the container happened to be stopped.
 Rehearse it — the point is to know the answer before a real loss:
 
 ```bash
-sudo /home/stibbz/Docker/health/scripts/restore-rehearsal.sh
+sudo /home/stibbz/Docker/recomp/scripts/restore-rehearsal.sh
 ```
 
 It restores the newest snapshot into a scratch directory, runs
@@ -225,7 +225,7 @@ yours to run. Steps 1 and 2 are prerequisites; nothing works without them.
 
 ### 1. DNS
 
-Create `health.draak.org` in Cloudflare as a **proxied** record, matching how
+Create `recomp.draak.org` in Cloudflare as a **proxied** record, matching how
 `evtrip.draak.org` is set up. Ports 80/443 are firewalled to Cloudflare ranges,
 so an unproxied record is unreachable. No certificate work is needed — the
 `websecure` entrypoint already carries the `*.draak.org` wildcard.
@@ -233,7 +233,7 @@ so an unproxied record is unreachable. No certificate work is needed — the
 ### 2. Authentik
 
 Register a new application + proxy provider following the pattern used for
-evtrip, forward-auth mode, external host `https://health.draak.org`. Then note
+evtrip, forward-auth mode, external host `https://recomp.draak.org`. Then note
 **both users' exact `username` values** — they become `users.authentik_username`
 and must match byte-for-byte.
 
@@ -253,12 +253,12 @@ sudo docker compose logs traefik --since 2m | grep -i error
 
 ```bash
 cd ~/Docker
-sudo docker compose up -d --build health
-sudo docker compose logs -f health
+sudo docker compose up -d --build recomp
+sudo docker compose logs -f recomp
 ```
 
 Expect `alembic upgrade head` to run once, then uvicorn to bind. The container
-runs as `${PUID}:${PGID}` so it can write `health/data/`.
+runs as `${PUID}:${PGID}` so it can write `recomp/data/`.
 
 ### Ingest contract
 
@@ -280,7 +280,7 @@ the metric; the field names never change with it.** One Health quantity per
 request, four fixed fields:
 
 ```
-POST https://health.draak.org/api/ingest
+POST https://recomp.draak.org/api/ingest
 Authorization: Bearer <that phone's token>
 Content-Type: application/json
 
@@ -459,13 +459,13 @@ Phase 3 `app.cli` helper that predated it was retired in Phase 7.
 
 ```bash
 # Unauthenticated UI request -> Authentik, never the app
-curl -sSI https://health.draak.org/api/me
+curl -sSI https://recomp.draak.org/api/me
 
 # THE ONE THAT MATTERS: a forged identity header must not be honoured.
-curl -sS -H "X-authentik-username: <the other user>" https://health.draak.org/api/me
+curl -sS -H "X-authentik-username: <the other user>" https://recomp.draak.org/api/me
 
 # Ingest with a bad token -> 401, and an auth_error row with a null user_id
-curl -sS -X POST https://health.draak.org/api/ingest \
+curl -sS -X POST https://recomp.draak.org/api/ingest \
   -H "Authorization: Bearer nonsense" -d '{}'
 ```
 
@@ -489,15 +489,15 @@ no offset (`yyyy-MM-dd HH:mm:ss`).
 Run it by hand once, then check what landed:
 
 ```bash
-sudo docker compose exec health sqlite3 /data/app.db \
+sudo docker compose exec recomp sqlite3 /data/app.db \
   "SELECT id, user_id, received_at, status, payload_bytes FROM ingest_events ORDER BY id DESC LIMIT 10;"
 
-sudo docker compose exec health sqlite3 /data/app.db \
+sudo docker compose exec recomp sqlite3 /data/app.db \
   "SELECT raw_payload FROM ingest_events WHERE status='ok' ORDER BY id DESC LIMIT 1;"
 
 # Macros and steps land here, not in daily_logs -- a metric shortcut that
 # reports days_written: 0 is working, not broken.
-sudo docker compose exec health sqlite3 /data/app.db \
+sudo docker compose exec recomp sqlite3 /data/app.db \
   "SELECT date, metric, value, unit FROM daily_metrics ORDER BY date DESC LIMIT 20;"
 ```
 

@@ -13,7 +13,7 @@
 # runbook in README.md.
 set -uo pipefail
 
-CONTAINER=health
+CONTAINER=recomp
 DEST=/data/backup/app.db
 
 if ! docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null | grep -q true; then
