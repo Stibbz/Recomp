@@ -46,7 +46,7 @@ services:
       # Ingest: bearer-token auth in the app, so no forward-auth. Highest
       # priority -- Health Auto Export cannot complete an SSO flow.
       - "traefik.http.routers.recomp-ingest.entrypoints=websecure"
-      - "traefik.http.routers.recomp-ingest.rule=Host(`recomp.$DOMAINNAME_CLOUD_SERVER`) && PathPrefix(`/api/ingest`)"
+      - "traefik.http.routers.recomp-ingest.rule=Host(`recomp.$DOMAINNAME_CLOUD_SERVER`) && PathPrefix(`/api/ingest`) && ClientIP(`172.39.0.9/32`)"
       - "traefik.http.routers.recomp-ingest.priority=100"
       - "traefik.http.routers.recomp-ingest.middlewares=chain-no-auth@file"
       - "traefik.http.routers.recomp-ingest.service=recomp-svc"
@@ -54,7 +54,7 @@ services:
       # PWA shell assets, unauthenticated so Add to Home Screen picks up the
       # real icon and title instead of a generic one. No data is served here.
       - "traefik.http.routers.recomp-public.entrypoints=websecure"
-      - "traefik.http.routers.recomp-public.rule=Host(`recomp.$DOMAINNAME_CLOUD_SERVER`) && (Path(`/manifest.webmanifest`) || PathPrefix(`/icons/`))"
+      - "traefik.http.routers.recomp-public.rule=Host(`recomp.$DOMAINNAME_CLOUD_SERVER`) && (Path(`/manifest.webmanifest`) || PathPrefix(`/icons/`)) && ClientIP(`172.39.0.9/32`)"
       - "traefik.http.routers.recomp-public.priority=90"
       - "traefik.http.routers.recomp-public.middlewares=chain-no-auth@file"
       - "traefik.http.routers.recomp-public.service=recomp-svc"
@@ -63,7 +63,7 @@ services:
       # than left to Traefik's rule-length default, because the failure mode of
       # getting it wrong is "the entire UI is exposed unauthenticated".
       - "traefik.http.routers.recomp-ui.entrypoints=websecure"
-      - "traefik.http.routers.recomp-ui.rule=Host(`recomp.$DOMAINNAME_CLOUD_SERVER`)"
+      - "traefik.http.routers.recomp-ui.rule=Host(`recomp.$DOMAINNAME_CLOUD_SERVER`) && ClientIP(`172.39.0.9/32`)"
       - "traefik.http.routers.recomp-ui.priority=1"
       - "traefik.http.routers.recomp-ui.middlewares=chain-authentik@file"
       - "traefik.http.routers.recomp-ui.service=recomp-svc"
