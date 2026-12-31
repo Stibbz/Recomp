@@ -1,4 +1,4 @@
-"""BUILD_SPEC §11 Phase 1 -- the skeleton comes up and /docs is reachable."""
+"""BUILD_SPEC §11 Phase 1 -- the skeleton comes up."""
 
 from __future__ import annotations
 
@@ -26,9 +26,23 @@ def test_healthz_needs_no_auth_and_leaks_no_data(client):
     assert response.json() == {"status": "ok"}
 
 
-def test_openapi_docs_are_reachable(client):
-    assert client.get("/docs").status_code == 200
-    assert client.get("/openapi.json").status_code == 200
+def test_the_api_browser_is_closed_behind_sso(client):
+    """It would be a page that can call every write endpoint as you."""
+    assert client.get("/docs").status_code == 404
+    assert client.get("/openapi.json").status_code == 404
+
+
+def test_the_api_browser_is_open_in_development(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRUST_AUTH_HEADERS", "false")
+    monkeypatch.setenv("DEV_USERNAME", "dev")
+    monkeypatch.setenv("PHOTO_ROOT", str(tmp_path / "photos"))
+    monkeypatch.setenv("STATIC_ROOT", str(tmp_path / "static"))
+    get_settings.cache_clear()
+    try:
+        with TestClient(create_app()) as c:
+            assert c.get("/openapi.json").status_code == 200
+    finally:
+        get_settings.cache_clear()
 
 
 def test_photo_root_is_created_at_startup(client, tmp_path):

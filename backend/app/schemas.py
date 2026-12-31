@@ -1,11 +1,24 @@
 from __future__ import annotations
 
-from datetime import date, datetime
-from typing import Literal
+from datetime import date, datetime, timedelta
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
-from .services.healthexport import WEIGHT_MAX_KG, WEIGHT_MIN_KG
+from .clock import EARLIEST_DATE, today
+from .services.healthexport import (
+    CALORIES_MAX,
+    FUTURE_LIMIT_DAYS,
+    WEIGHT_MAX_KG,
+    WEIGHT_MIN_KG,
+)
 from .services.tdee import DEFAULT_ROLLING_WEEKS
 
 THEMES = ("system", "light", "dark")
@@ -15,6 +28,39 @@ THEMES = ("system", "light", "dark")
 #: fails with "unsupported operand for |: NoneType and NoneType". Aliasing the
 #: union once, out here, is the cheapest way to keep the field named `date`.
 OptionalDate = date | None
+
+#: A goal is counted in whole weeks (§3.5), so a shorter one has no line at all,
+#: and checkpoints stop at the same upper bound.
+MIN_GOAL_WEEKS = 1
+MAX_GOAL_WEEKS = 520
+
+
+def _plausible(value: date) -> date:
+    if value < EARLIEST_DATE:
+        raise ValueError(f"date must be {EARLIEST_DATE.isoformat()} or later")
+    return value
+
+
+def _measured(value: date) -> date:
+    """A measurement cannot come from the future. Tomorrow is allowed: a phone an
+    hour ahead of the server is not an error."""
+    if _plausible(value) > today() + timedelta(days=FUTURE_LIMIT_DAYS):
+        raise ValueError("date must not be in the future")
+    return value
+
+
+MeasuredDate = Annotated[date, AfterValidator(_measured)]
+OptionalMeasuredDate = MeasuredDate | None
+PlanDate = Annotated[date, AfterValidator(_plausible)]
+
+
+def check_goal_span(start: date, target: date) -> None:
+    if target <= start:
+        raise ValueError("target_date must be after start_date")
+    if target < start + timedelta(weeks=MIN_GOAL_WEEKS):
+        raise ValueError("a goal must last at least a week")
+    if target > start + timedelta(weeks=MAX_GOAL_WEEKS):
+        raise ValueError(f"a goal can last at most {MAX_GOAL_WEEKS} weeks")
 
 
 class GoalSummary(BaseModel):
@@ -118,15 +164,21 @@ class ExcludeRange(BaseModel):
     to_date: date
     weight: bool = True
     calories: bool = False
+    #: Only these days inside the range. The warning marks single days, and the
+    #: unmarked ones between them are good readings.
+    dates: list[date] | None = None
+    #: False puts the same stretch back, which is what Undo sends.
+    excluded: bool = True
 
 
 class DailyLogIn(BaseModel):
     """Manual entry. Unlike ingest, an explicit null CLEARS the field -- which is
     the whole point of having a separate write path (§5.4)."""
 
-    date: date
-    weight_kg: float | None = None
-    calories: float | None = None
+    date: MeasuredDate
+    weight_kg: float | None = Field(default=None, ge=WEIGHT_MIN_KG, le=WEIGHT_MAX_KG)
+    #: No lower bound beyond zero: a fast is a real day, typed by hand.
+    calories: float | None = Field(default=None, ge=0, le=CALORIES_MAX)
 
 
 class ImportOut(BaseModel):
@@ -270,9 +322,15 @@ class GoalOut(BaseModel):
     segments: list[SegmentOut] = []
 
 
+def _unique_weeks(value: list[CheckpointIn] | None) -> list[CheckpointIn] | None:
+    if value is not None and len({c.week_number for c in value}) != len(value):
+        raise ValueError("two checkpoints sit at the same week")
+    return value
+
+
 class GoalIn(BaseModel):
     name: str | None = Field(default=None, max_length=80)
-    start_date: date
+    start_date: PlanDate
     start_weight_kg: float = Field(ge=WEIGHT_MIN_KG, le=WEIGHT_MAX_KG)
     target_weight_kg: float = Field(ge=WEIGHT_MIN_KG, le=WEIGHT_MAX_KG)
     target_date: date
@@ -286,10 +344,15 @@ class GoalIn(BaseModel):
     photo_interval_weeks: int = Field(default=4, ge=1, le=52)
     major_checkpoint_interval_weeks: int = Field(default=14, ge=1, le=104)
 
+    #: The whole ladder, saved with the goal or not at all. Left out, no
+    #: checkpoints are created.
+    checkpoints: list[CheckpointIn] | None = None
+
+    _unique_weeks = field_validator("checkpoints")(_unique_weeks)
+
     @model_validator(mode="after")
-    def target_must_follow_start(self) -> GoalIn:
-        if self.target_date <= self.start_date:
-            raise ValueError("target_date must be after start_date")
+    def span_must_be_sane(self) -> GoalIn:
+        check_goal_span(self.start_date, self.target_date)
         return self
 
 
@@ -298,7 +361,7 @@ class GoalPatch(BaseModel):
     on day one should not be permanent."""
 
     name: str | None = Field(default=None, max_length=80)
-    start_date: date | None = None
+    start_date: PlanDate | None = None
     start_weight_kg: float | None = Field(
         default=None, ge=WEIGHT_MIN_KG, le=WEIGHT_MAX_KG
     )
@@ -314,6 +377,11 @@ class GoalPatch(BaseModel):
     photo_interval_weeks: int | None = Field(default=None, ge=1, le=52)
     major_checkpoint_interval_weeks: int | None = Field(default=None, ge=1, le=104)
     is_active: bool | None = None
+    #: Replaces the whole ladder when sent: a week that moved or went away must
+    #: not leave its old row behind.
+    checkpoints: list[CheckpointIn] | None = None
+
+    _unique_weeks = field_validator("checkpoints")(_unique_weeks)
 
 
 class PhotoOut(BaseModel):
@@ -342,6 +410,8 @@ class ProgressEntryOut(BaseModel):
     chest_cm: float | None = None
     biceps_cm: float | None = None
     notes: str | None = None
+    #: Sent back on an edit, so that one made from an old copy is refused.
+    updated_at: datetime
     photos: list[PhotoOut] = []
 
 
@@ -349,7 +419,7 @@ class ProgressEntryIn(BaseModel):
     """A measurement of a body on a date. Every field but the date is optional:
     a photo-only entry is a perfectly good entry."""
 
-    date: date
+    date: MeasuredDate
     weight_kg: float | None = Field(default=None, ge=WEIGHT_MIN_KG, le=WEIGHT_MAX_KG)
     bodyfat_pct: float | None = Field(default=None, ge=1, le=70)
     waist_cm: float | None = Field(default=None, ge=30, le=250)
@@ -362,7 +432,10 @@ class ProgressEntryPatch(BaseModel):
     """An explicit null clears, as on a checkpoint: a waist typed into the wrong
     field has to be removable, not merely overwritable."""
 
-    date: OptionalDate = None
+    date: OptionalMeasuredDate = None
+    #: The `updated_at` this edit was made from. Someone who saved in another tab
+    #: meanwhile gets their version kept, and this one a 409.
+    if_updated_at: datetime | None = None
     weight_kg: float | None = Field(default=None, ge=WEIGHT_MIN_KG, le=WEIGHT_MAX_KG)
     bodyfat_pct: float | None = Field(default=None, ge=1, le=70)
     waist_cm: float | None = Field(default=None, ge=30, le=250)

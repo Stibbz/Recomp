@@ -205,11 +205,16 @@ def bucket_daily_logs(records: Iterable[DailyRecord]) -> list[WeeklyBucket]:
 
     buckets: list[WeeklyBucket] = []
     for (iso_year, iso_week), rows in sorted(grouped.items()):
-        weight_days = [r for r in rows if r.weight_kg is not None]
-        calorie_days = [r for r in rows if r.calories is not None]
-        n_complete = sum(
-            1 for r in rows if r.weight_kg is not None and r.calories is not None
-        )
+        # A value switched off by hand is not a measurement here either, or the
+        # weekly table would argue with the estimate above it.
+        weight_days = [
+            r for r in rows if r.weight_kg is not None and not r.weight_excluded
+        ]
+        calorie_days = [
+            r for r in rows if r.calories is not None and not r.calories_excluded
+        ]
+        logged = {r.date for r in calorie_days}
+        n_complete = sum(1 for r in weight_days if r.date in logged)
         buckets.append(
             WeeklyBucket(
                 iso_year=iso_year,
@@ -628,7 +633,9 @@ def classify_cells(
                 calories_note=calories_note,
             )
         )
-        if r.weight_kg is not None:
+        # A reading switched off is not something to compare the next one with:
+        # after a typo is excluded, the ordinary day behind it must lose its mark.
+        if r.weight_kg is not None and not r.weight_excluded:
             previous = r
     return out
 
@@ -852,8 +859,16 @@ def _history_point(
     window_days: int,
     seed_weight_kg: float | None,
 ) -> HistoryPoint:
+    known = [r for r in records if r.date <= as_of]
+    # The seed too: today's weight was not known then, and early on the seed is
+    # most of the number.
+    weighed = [
+        r for r in known if r.weight_kg is not None and not r.weight_excluded
+    ]
+    if weighed:
+        seed_weight_kg = max(weighed, key=lambda r: r.date).weight_kg
     estimate = estimate_tdee(
-        [r for r in records if r.date <= as_of],
+        known,
         as_of,
         kcal_per_kg=kcal_per_kg,
         window_days=window_days,

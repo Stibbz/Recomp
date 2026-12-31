@@ -1,0 +1,52 @@
+/* On its own because the app's stylesheet has a new name in every build. The
+   values are those of src/styles/tokens.css. */
+:root {
+  color-scheme: dark light;
+  --bg: #111516;
+  --text: #eef2f2;
+  --accent: #5fc3d0;
+  --accent-ink: #06252a;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f5f7f7;
+    --text: #141a1b;
+    --accent: #0b6b79;
+    --accent-ink: #ffffff;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.5 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+
+main {
+  max-width: 440px;
+  padding: 48px 16px;
+}
+
+h1 {
+  margin: 0 0 16px;
+  font-size: 39px;
+  font-weight: 200;
+  line-height: 1.15;
+}
+
+a {
+  display: inline-block;
+  padding: 10px 16px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

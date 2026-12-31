@@ -4,6 +4,7 @@ import hashlib
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .config import get_settings
@@ -91,15 +92,43 @@ async def real_user(
 
     user = await db.scalar(select(User).where(User.authentik_username == username))
     if user is None:
-        user = User(authentik_username=username, email=email)
-        db.add(user)
-        await db.flush()
-    elif user.email is None and email:
+        return await _provision(db, username, email)
+    if user.email is None and email and not await _email_taken(db, email):
         # Email is informational; the username is the identity key. Only fill it
         # in, never chase changes -- the column is unique and a swap between two
         # accounts would otherwise 500.
         user.email = email
-    await db.commit()
+        await db.commit()
+        await db.refresh(user)
+    return user
+
+
+async def _email_taken(db: AsyncSession, email: str) -> bool:
+    return await db.scalar(select(User.id).where(User.email == email)) is not None
+
+
+async def _provision(db: AsyncSession, username: str, email: str | None) -> User:
+    """First sight of a username.
+
+    The app opens with eight requests at once, so a first login races itself:
+    whoever loses the insert reads the winner's row. An address another account
+    already holds is left out, because the column is unique and refusing to let
+    someone in over an informational field would lock them out for good.
+    """
+    if email and await _email_taken(db, email):
+        email = None
+    user = User(authentik_username=username, email=email)
+    db.add(user)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        user = await db.scalar(
+            select(User).where(User.authentik_username == username)
+        )
+        if user is None:
+            raise
+        return user
     await db.refresh(user)
     return user
 
@@ -126,7 +155,15 @@ async def ensure_sandbox(db: AsyncSession, owner: User) -> User:
             sandbox_of_user_id=owner.id,
         )
         db.add(shadow)
-        await db.commit()
+        try:
+            await db.commit()
+        except IntegrityError:
+            # Another of the screen's parallel requests created it first.
+            await db.rollback()
+            shadow = await get_sandbox(db, owner)
+            if shadow is None:
+                raise
+            return shadow
         await db.refresh(shadow)
     return shadow
 

@@ -11,6 +11,18 @@
     "GoalForm": { "cardMode": "column" }
   },
   "componentSrcMap": {
+    "Actions": "src/components/ui.tsx",
+    "Button": "src/components/ui.tsx",
+    "Confirm": "src/components/ui.tsx",
+    "Disclosure": "src/components/ui.tsx",
+    "Field": "src/components/ui.tsx",
+    "Icon": "src/components/ui.tsx",
+    "IconButton": "src/components/ui.tsx",
+    "LinkButton": "src/components/ui.tsx",
+    "NumberField": "src/components/ui.tsx",
+    "Segments": "src/components/ui.tsx",
+    "Switch": "src/components/ui.tsx",
+    "ToastProvider": "src/components/Toast.tsx",
     "NavBar": "src/components/ui.tsx",
     "Section": "src/components/ui.tsx",
     "Card": "src/components/ui.tsx",

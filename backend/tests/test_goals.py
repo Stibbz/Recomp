@@ -514,7 +514,22 @@ def test_the_streak_keys_on_calories_not_on_row_existence(client):
 
 def test_checkpoint_progress_leaves_the_future_unanswered(client):
     """A checkpoint that has not happened yet is a question, not a failure."""
-    create_seed_goal(client)
+    # Relative to the clock: the seed goal's own first checkpoint has passed.
+    start = date.today()
+    goal = client.post(
+        "/api/goals",
+        json={
+            "start_date": start.isoformat(),
+            "start_weight_kg": SEED_START_WEIGHT,
+            "target_date": (start + timedelta(weeks=42)).isoformat(),
+            "target_weight_kg": SEED_TARGET_WEIGHT,
+            "checkpoints": [
+                {"week_number": w, "target_weight_kg": kg} for w, kg in SEED_CHECKPOINTS
+            ],
+        },
+        headers=as_user(),
+    )
+    assert goal.status_code == 201
 
     body = client.get("/api/metrics/summary", headers=as_user()).json()
 

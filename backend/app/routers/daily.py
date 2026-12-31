@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from datetime import date as Date
-from datetime import datetime, timezone
 
-from fastapi import APIRouter, Body, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..clock import today
 from ..db import get_session
 from ..deps import current_user
 from ..models import DailyLog, Goal, User, utcnow
@@ -23,10 +23,6 @@ from ..services.pasteimport import parse_pasted_rows
 from ..services.tdee import DailyRecord, classify_cells
 from .ingest import SOURCE_MANUAL, upsert_daily_log
 
-
-def _today() -> Date:
-    return datetime.now(timezone.utc).date()
-
 router = APIRouter(prefix="/api/daily", tags=["daily"])
 
 SOURCE_IMPORT = "import"
@@ -34,7 +30,7 @@ SOURCE_IMPORT = "import"
 
 @router.get("", response_model=list[DailyLogOut])
 async def list_daily(
-    from_: Date | None = None,
+    from_: Date | None = Query(default=None, alias="from"),
     to: Date | None = None,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
@@ -64,7 +60,7 @@ async def list_daily(
                 )
                 for r in rows
             ],
-            _today(),
+            today(),
             goal_start=goal.start_date if goal else None,
         )
     }
@@ -134,11 +130,14 @@ async def exclude_range(
             )
         )
     )
+    if body.dates is not None:
+        wanted = set(body.dates)
+        rows = [r for r in rows if r.date in wanted]
     for row in rows:
         if body.weight:
-            row.weight_excluded = True
+            row.weight_excluded = body.excluded
         if body.calories:
-            row.calories_excluded = True
+            row.calories_excluded = body.excluded
     await db.commit()
     return rows
 
@@ -202,7 +201,7 @@ async def import_daily(
     Imported values are marked 'import' rather than 'manual', so a later ingest
     from Health (the source of truth) still corrects them.
     """
-    result = parse_pasted_rows(body)
+    result = parse_pasted_rows(body, today=today())
     for day in result.days:
         await upsert_daily_log(db, user.id, day, source=SOURCE_IMPORT)
     await db.commit()

@@ -1,5 +1,6 @@
 import type { TdeePoint } from "../../api/types";
 import { chartHeight, useChartWidth } from "../../lib/chartsize";
+import { showSpan } from "../../lib/dates";
 import { trustColor } from "../../lib/trust";
 
 /* The convergence curve: what the estimate said on each earlier day, with its
@@ -8,7 +9,7 @@ import { trustColor } from "../../lib/trust";
  * This is the argument for showing a number from the first pair rather than
  * withholding one for six weeks. A single figure cannot show you that it is
  * settling; a narrowing band can. The line is coloured by the trust at each
- * point, so the chart reddens at the left and greens toward the present.
+ * point, so it starts red and turns green as it can be believed.
  *
  * Hand-written SVG: a chart library is 100KB+ gzipped to draw a line and a
  * ribbon, and it would fight the type and colour system on every axis label. */
@@ -57,13 +58,15 @@ export function TdeeChart({ points }: { points: TdeePoint[] }) {
   const ticks = [yMin + pad, (yMin + yMax) / 2, yMax - pad];
   const last = usable[usable.length - 1];
 
+  const ends = showSpan(usable[0].date, usable[usable.length - 1].date);
+
   return (
     <div className="chart-box" ref={box}>
       <svg
         className="chart"
         viewBox={`0 0 ${W} ${H}`}
         role="img"
-        aria-label="TDEE estimate over time, with its margin of error narrowing"
+        aria-label={`The estimate went from ${Math.round(usable[0].value).toLocaleString()} to ${Math.round(last.value).toLocaleString()} kcal a day, ${ends[0]} to ${ends[1]}`}
       >
         {ticks.map((t) => (
           <g key={t}>
@@ -73,17 +76,14 @@ export function TdeeChart({ points }: { points: TdeePoint[] }) {
               y1={y(t)}
               y2={y(t)}
               stroke="var(--grid)"
-              strokeWidth="0.5"
+              strokeWidth="1"
             />
             <text
               x={PAD.left - 6}
               y={y(t) + 3.5}
               textAnchor="end"
-              fontSize="10"
-              fill="var(--text-2)"
-              style={{ fontVariantNumeric: "tabular-nums" }}
             >
-              {Math.round(t)}
+              {Math.round(t).toLocaleString()}
             </text>
           </g>
         ))}
@@ -103,7 +103,7 @@ export function TdeeChart({ points }: { points: TdeePoint[] }) {
             y1={y(usable[i].value)}
             x2={x(i + 1)}
             y2={y(p.value)}
-            stroke={trustColor(p.trust)}
+            style={{ stroke: trustColor(p.trust) }}
             strokeWidth="2.2"
             strokeLinecap="round"
           />
@@ -113,7 +113,7 @@ export function TdeeChart({ points }: { points: TdeePoint[] }) {
           cx={x(usable.length - 1)}
           cy={y(last.value)}
           r="3.4"
-          fill={trustColor(last.trust)}
+          style={{ fill: trustColor(last.trust) }}
         />
 
         {[0, usable.length - 1].map((i) => (
@@ -122,13 +122,8 @@ export function TdeeChart({ points }: { points: TdeePoint[] }) {
             x={x(i)}
             y={H - 6}
             textAnchor={i === 0 ? "start" : "end"}
-            fontSize="10"
-            fill="var(--text-2)"
           >
-            {new Date(usable[i].date + "T00:00:00").toLocaleDateString(
-              undefined,
-              { day: "numeric", month: "short" },
-            )}
+            {ends[i === 0 ? 0 : 1]}
           </text>
         ))}
       </svg>

@@ -39,7 +39,10 @@ def trend_at(
     chart breaks the line rather than interpolating across a gap.
     """
     first = day - timedelta(days=window_days - 1)
-    values = [w for d, w in weights.items() if first <= d <= day]
+    # Looked up by day rather than by scanning every reading: this runs once per
+    # day drawn, and a scan makes that quadratic in the length of the history.
+    window = (first + timedelta(days=i) for i in range(window_days))
+    values = [weights[d] for d in window if d in weights]
     if len(values) < min_readings:
         return None
     return sum(values) / len(values)

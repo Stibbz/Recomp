@@ -26,7 +26,7 @@ over `internal` rather than reopening the public path.
 Specs: `BUILD_SPEC.md` is **authoritative** (appendices A and B hold the Phase 0
 recon of the live stack and the reconciliation); `README.md` carries the deploy
 runbook and build status; `BACKLOG.md` lists API/UI gaps, inconsistencies and
-designs still needed.
+designs still needed; `DESIGN.md` is how it looks and behaves.
 
 ## Commands
 
@@ -120,6 +120,20 @@ npm run typecheck
   `application/json` as an expired session. The status check has to come first or
   every successful DELETE reloads the page.
 
+- **The CSP has no `unsafe-inline`** (`security.py`). An inline `<script>` or
+  `<style>` in `index.html` or `404.html` is silently dropped in production and
+  works under `npm run dev`. React's `style=` props are fine.
+- **Dates in the client go through `lib/dates.ts`.** `new Date(day).toISOString()`
+  is yesterday anywhere east of Greenwich; it used to end every goal a day early.
+  Numbers go through `lib/number.ts`: `type="number"` drops a Dutch comma, so
+  "91,5" was saved as 915.
+- **`api/client.ts` does not follow redirects.** A redirect is how a signed-out
+  request looks. Do not go back to reading "not JSON" as signed out: one 500 then
+  reloads the page for ever.
+- **A deleted check-in or photo is still there for five seconds.** `Toast.tsx`
+  holds the request until Undo has passed, and `App.tsx` filters it out meanwhile.
+  Call `settle()` before writing something the pending delete could hit.
+
 ## Architecture
 
 ```
@@ -131,12 +145,16 @@ backend/app/
     metrics.py         encouraging metrics (§3.6)
     healthexport.py    ingest payload parsing, unit + plausibility bounds
     photostore.py      decode, orient, downscale, strip EXIF; on-disk layout
+  security.py        response headers, cache rules, cross-site write check
+  clock.py           today() in the local zone, and the earliest plausible date
   routers/           thin: load rows, call a service, shape the response
 frontend/src/
+  App.tsx            loading, retry, tabs; which page is in the #address
   screens/           Progress / Tdee / Goal / Data (+ Settings behind a gear)
   components/charts/ hand-written SVG; no chart library
   lib/               rate.ts, trust.ts -- score -> colour -> wording
                      photo.ts -- canvas resize before upload
+                     route.ts, draft.ts, dates.ts, number.ts, ladder.ts
 scripts/             quiesce.sh (backup pre-hook), restore-rehearsal.sh
 ```
 
@@ -158,13 +176,14 @@ second implementation in the client would drift. Screens only format.
   `<user_id>/<entry_id>/<angle>.jpg`, so a mount would make every photo readable
   by anyone who can increment two integers. Ownership is a join inside the query
   on purpose; a miss is 404 rather than 403 so the id is never confirmed.
-- **Red is allowed only for data quality and destructive actions**, never for a
-  weight, rate, pace or checkpoint (§8.1). The rate gradient stops at amber on
+- **Red is allowed only for data quality and for a field that needs fixing**,
+  never for a weight, rate, pace or checkpoint (§8.1), and no longer for
+  destructive buttons: those ask first or offer Undo instead. The rate gradient stops at amber on
   purpose.
-- **Colour has two vocabularies and they don't mix.** `--metric-*` says *what*
-  is measured (dietary energy, weight, energy balance), never how good it is;
-  `--interactive` is neutral ink for controls. Never a metric hue on a button,
-  never `--interactive` on a data series.
+- **Colour has two vocabularies and they don't mix.** `--accent` marks what
+  responds (main button, selection, focus, current tab); the data is ink and
+  grey. Never the accent on a data series, never a verdict colour on a button.
+  `DESIGN.md` has the rest, with every exception to the design guide and why.
 
 ## Conventions
 

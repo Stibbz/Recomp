@@ -226,3 +226,11 @@ Two consequences for a sync:
   A change to `TrendPoint`, `TdeePoint`, `Goal` or `ProgressEntry` will not
   break the build (previews declare their own local types) but can make a
   preview misrepresent the real API — regrade after any type change.
+
+## 31 Dec 2026: new palette, not re-synced yet
+
+The tokens, the class names and several props changed with the redesign in
+`DESIGN.md`: `--interactive`, the `--metric-*` hues, the habit tokens, `.btn-danger`
+and `.nav-action` are gone. Anything above that names them describes the palette
+before that date. The previews compile against the new props, but nothing has been
+uploaded or regraded: run `/design-sync` once the redesign is merged.

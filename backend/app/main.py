@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse
 
 from .config import get_settings
+from .security import CONTENT_SECURITY_POLICY, SecurityMiddleware
 from .routers import daily, goals, ingest, me, metrics, progress
 
 
@@ -31,7 +32,6 @@ PLACEHOLDER_HTML = """<!doctype html>
 <p>The backend is up. The interface arrives in a later phase.</p>
 <p>Signed in as <span id="who">checking&hellip;</span></p>
 <ul>
-  <li><a href="/docs">API documentation</a></li>
   <li><a href="/api/me">/api/me</a> &mdash; your identity as the server sees it</li>
   <li><a href="/api/me/ingest-status">/api/me/ingest-status</a> &mdash; last successful push</li>
 </ul>
@@ -55,7 +55,17 @@ async def lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="Body Recomposition Tracker", lifespan=lifespan)
+    # The API browser is a development tool. It loads its scripts from a CDN, and
+    # behind the SSO wall it would be a page that can call every write endpoint.
+    docs = not settings.trust_auth_headers
+    app = FastAPI(
+        title="Body Recomposition Tracker",
+        lifespan=lifespan,
+        docs_url="/docs" if docs else None,
+        redoc_url=None,
+        openapi_url="/openapi.json" if docs else None,
+    )
+    app.add_middleware(SecurityMiddleware)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
@@ -78,8 +88,15 @@ def create_app() -> FastAPI:
         # No frontend build yet (Phase 6). Without this, "/" is a bare JSON 404,
         # which looks like a broken deployment rather than an unfinished one.
         @app.get("/", response_class=HTMLResponse, include_in_schema=False)
-        async def placeholder() -> str:
-            return PLACEHOLDER_HTML
+        async def placeholder() -> HTMLResponse:
+            # The one page with an inline script and style of its own.
+            return HTMLResponse(
+                PLACEHOLDER_HTML,
+                headers={
+                    "Content-Security-Policy": CONTENT_SECURITY_POLICY
+                    + "; script-src 'unsafe-inline'; style-src 'unsafe-inline'"
+                },
+            )
 
     return app
 

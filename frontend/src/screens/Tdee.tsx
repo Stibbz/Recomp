@@ -1,26 +1,29 @@
-import { useState, type ReactNode } from "react";
-import { api } from "../api/client";
+import { useState } from "react";
+import { api, explain } from "../api/client";
 import type { IngestStatus, Tdee } from "../api/types";
 import { TdeeChart } from "../components/charts/TdeeChart";
-import { trustColor, trustHint, trustLabel } from "../lib/trust";
+import { useToast } from "../components/Toast";
 import {
   Banner,
-  Card,
   ConfidenceDot,
+  Disclosure,
   Empty,
+  LinkButton,
   Meter,
   NavBar,
   Row,
   Section,
   fmt,
+  plural,
 } from "../components/ui";
+import { trustColor, trustHint, trustLabel } from "../lib/trust";
 
 const DISMISS_KEY = "stale-dismissed-until";
+const RECENT_WEEKS = 8;
 
 function dismissedRecently(): boolean {
   try {
-    const until = window.localStorage.getItem(DISMISS_KEY);
-    return until !== null && Date.now() < Number(until);
+    return Date.now() < Number(window.localStorage.getItem(DISMISS_KEY) ?? 0);
   } catch {
     // Private windows and blocked site data both throw on access.
     return false;
@@ -30,196 +33,243 @@ function dismissedRecently(): boolean {
 export function TdeeScreen({
   tdee,
   status,
-  leading,
+  onSettings,
   onReload,
 }: {
   tdee: Tdee;
   status: IngestStatus | null;
-  leading?: ReactNode;
-  onReload: () => void;
+  onSettings: () => void;
+  onReload: () => Promise<unknown> | void;
 }) {
+  const { toast } = useToast();
   const [dismissed, setDismissed] = useState(dismissedRecently);
   const [waterDismissed, setWaterDismissed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [allWeeks, setAllWeeks] = useState(false);
 
   const water = waterDismissed ? [] : tdee.water_warning;
   const showBanner = status?.stale && !dismissed && status.tokens.length > 0;
 
-  function dismissWater() {
-    setWaterDismissed(true);
-  }
-
   /** The fix every user of the original spreadsheet ended up applying by hand,
-   *  as one tap. Only the weigh-ins go: the food logged those days was real. */
-  async function excludeWater() {
-    await api.post("/api/daily/exclude-range", {
-      from_date: water[0],
-      to_date: water[water.length - 1],
-      weight: true,
-      calories: false,
-    });
-    onReload();
+   *  as one tap. Only the marked weigh-ins go: the food logged those days was
+   *  real, and so are the good weigh-ins between them. */
+  async function setWater(dates: string[], excluded: boolean) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api.post("/api/daily/exclude-range", {
+        from_date: dates[0],
+        to_date: dates[dates.length - 1],
+        dates,
+        weight: true,
+        calories: false,
+        excluded,
+      });
+      await onReload();
+      if (excluded) {
+        toast(`${plural(dates.length, "weigh-in")} left out`, () =>
+          void setWater(dates, false),
+        );
+      }
+    } catch (err) {
+      toast(`Could not change those weigh-ins. ${explain(err)}`);
+    } finally {
+      setBusy(false);
+    }
   }
 
   function dismiss() {
     try {
-      window.localStorage.setItem(
-        DISMISS_KEY,
-        String(Date.now() + 24 * 3600 * 1000),
-      );
+      window.localStorage.setItem(DISMISS_KEY, String(Date.now() + 24 * 3600 * 1000));
     } catch {
-      /* a per-viewer convenience; losing it costs nothing */
+      /* a convenience; losing it costs nothing */
     }
     setDismissed(true);
   }
 
+  const weeks = [...tdee.weeks].reverse();
+  const shown = allWeeks ? weeks : weeks.slice(0, RECENT_WEEKS);
+  const perWeek = tdee.slope_kg_per_day === null ? null : tdee.slope_kg_per_day * 7;
+
   return (
-    <>
-      <NavBar title="TDEE" leading={leading} />
+    <div className="page">
+      <NavBar title="TDEE" onSettings={onSettings} />
 
-      {showBanner ? (
-        <Banner onDismiss={dismiss}>
-          <strong>No data from your phone for a while.</strong> Last successful
-          push {fmt.ago(status!.hours_since_success)}. Check the Shortcut.
-        </Banner>
-      ) : null}
+      <div className="columns">
+        <div>
+          {showBanner ? (
+            <Banner actions={<LinkButton onClick={dismiss}>Hide for a day</LinkButton>}>
+              <strong>No data from your phone for a while.</strong> The last push
+              arrived {fmt.ago(status.hours_since_success)}. Check the export on
+              your phone.
+            </Banner>
+          ) : null}
 
-      {water.length > 0 ? (
-        <Banner onDismiss={waterDismissed ? undefined : dismissWater}>
-          <strong>
-            Those first {water.length} {water.length === 1 ? "day" : "days"} look
-            like water, not fat.
-          </strong>{" "}
-          A big diet change sheds water first, and counted as fat it makes your
-          TDEE look far higher than it is.{" "}
-          <button type="button" className="link" onClick={excludeWater}>
-            Leave them out of the calculation
-          </button>
-        </Banner>
-      ) : null}
+          {water.length > 0 ? (
+            <Banner
+              actions={
+                <>
+                  <LinkButton onClick={() => void setWater(water, true)}>
+                    {`Leave out ${plural(water.length, "weigh-in")}`}
+                  </LinkButton>
+                  <LinkButton onClick={() => setWaterDismissed(true)}>
+                    Not now
+                  </LinkButton>
+                </>
+              }
+            >
+              <strong>
+                {water.length === 1
+                  ? "One of the first weigh-ins looks"
+                  : `${water.length} of the first weigh-ins look`}{" "}
+                like water, not fat.
+              </strong>{" "}
+              A big change of diet sheds water first. Counted as fat, it makes your
+              TDEE look far higher than it is.
+            </Banner>
+          ) : null}
 
-      <Section>
-        <Card>
-          {tdee.value === null ? (
-            <Empty title="Nothing to work from yet">
-              A weigh-in and a finished day of food logging is all it takes to
-              start.
-            </Empty>
-          ) : (
-            <>
-              <div className="headline">
-                <div
-                  className="value num"
-                  style={{ color: trustColor(tdee.trust) }}
-                >
-                  {fmt.kcal(tdee.value)}
-                  <span className="unit">kcal/day</span>
+          <Section>
+            {tdee.value === null ? (
+              <Empty title="Nothing to work from yet">
+                One weigh-in and one finished day of food logging is all it takes to
+                start.
+              </Empty>
+            ) : (
+              <>
+                <div className="headline">
+                  <div className="value num">
+                    {fmt.kcal(tdee.value)}
+                    <span className="unit">kcal a day</span>
+                  </div>
+                  <div className="caption num">
+                    {tdee.margin === null
+                      ? "What you burn"
+                      : `What you burn, give or take ${fmt.kcal(tdee.margin)}`}
+                  </div>
                 </div>
-                <div className="caption num">
-                  {tdee.margin === null
-                    ? null
-                    : `give or take ${Math.round(tdee.margin).toLocaleString()}`}
-                </div>
-              </div>
-
-              <div className="pad">
                 <Meter
+                  label="How far to trust this"
                   have={Math.round(tdee.trust * 100)}
                   need={100}
                   color={trustColor(tdee.trust)}
                 />
-                <p className="trust-label" style={{ color: trustColor(tdee.trust) }}>
-                  {trustLabel(tdee.trust)}
-                </p>
-                <p className="note" style={{ textAlign: "left", padding: 0 }}>
+                <p className="pad">
+                  <strong style={{ color: trustColor(tdee.trust) }}>
+                    {trustLabel(tdee.trust)}.
+                  </strong>{" "}
                   {trustHint(tdee.trust, tdee.weigh_ins)}
                 </p>
-              </div>
+              </>
+            )}
+          </Section>
 
-              <Row
-                label="Based on"
-                sub={`${tdee.window_weeks}-week window`}
-                value={
-                  <>
-                    {tdee.weigh_ins} weigh-ins
-                    <span className="row-sub">
-                      food logged on {tdee.intake_days}{" "}
-                      {tdee.intake_days === 1 ? "day" : "days"}
-                    </span>
-                  </>
-                }
-              />
-              {tdee.measured_value !== null ? (
+          {tdee.history.length >= 2 ? (
+            <Section title="How it settled">
+              <TdeeChart points={tdee.history} />
+              <p className="note">
+                The band is how wrong this could be. It narrows as you log.
+              </p>
+            </Section>
+          ) : null}
+
+          {/* The app's central number as an argument rather than an assertion. */}
+          {tdee.value !== null ? (
+            <Section>
+              <Disclosure
+                title="How this number is made"
+                summary={`${plural(tdee.weigh_ins, "weigh-in")}, ${plural(tdee.intake_days, "day")} of food`}
+              >
                 <Row
-                  label="From the data alone"
-                  sub="Before the bodyweight estimate is blended in"
+                  label="What you ate"
+                  sub={`Average of ${plural(tdee.intake_days, "finished day")} in the last ${tdee.window_weeks} weeks`}
+                  value={tdee.mean_calories === null ? "—" : `${fmt.kcal(tdee.mean_calories)} kcal`}
+                />
+                <Row
+                  label="What your weight did"
+                  sub={`Over ${plural(tdee.span_days, "day")}. Losing means you burn more than you eat`}
                   value={
-                    <>
-                      {fmt.kcal(tdee.measured_value)}
-                      <span className="row-sub">
-                        ±{Math.round(tdee.measured_margin ?? 0).toLocaleString()}
-                      </span>
-                    </>
+                    perWeek === null
+                      ? "—"
+                      : `${fmt.signed(perWeek, 2)} kg a week`
                   }
                 />
-              ) : null}
-            </>
-          )}
-        </Card>
-      </Section>
+                {tdee.measured_value !== null ? (
+                  <Row
+                    label="So your data says"
+                    sub={`At ${fmt.kcal(tdee.kcal_per_kg)} kcal per kilo, give or take ${fmt.kcal(tdee.measured_margin ?? 0)}`}
+                    value={`${fmt.kcal(tdee.measured_value)} kcal`}
+                  />
+                ) : null}
+                {tdee.seed_value !== null ? (
+                  <Row
+                    label="Guess from bodyweight"
+                    sub="Blended in, and counting for less with every weigh-in"
+                    value={`${fmt.kcal(tdee.seed_value)} kcal`}
+                  />
+                ) : null}
+                {tdee.reason ? <p className="note">{tdee.reason}</p> : null}
+              </Disclosure>
+            </Section>
+          ) : null}
+        </div>
 
-      {tdee.history.length >= 2 ? (
-        <Section title="Settling down">
-          <Card>
-            <TdeeChart points={tdee.history} />
-            <p className="note">
-              The band is how wrong this could be. It narrows as you log.
-            </p>
-          </Card>
-        </Section>
-      ) : null}
-
-      <Section title={`Weeks (${tdee.weeks.length})`}>
-        <Card>
-          {tdee.weeks.length === 0 ? (
-            <Empty title="Nothing logged yet">
-              Once your phone starts pushing weights and calories, each week
-              shows up here with how well it was logged. Every week counts
-              toward the estimate — this table is just where you see the
-              coverage.
-            </Empty>
-          ) : (
-            [...tdee.weeks].reverse().map((w) => (
-              <Row
-                key={`${w.iso_year}-${w.iso_week}`}
-                label={
-                  <>
-                    <ConfidenceDot level={w.confidence} />
-                    Week {w.iso_week}
-                    <span className="row-sub">
-                      {w.n_complete} complete {w.n_complete === 1 ? "day" : "days"}
-                      {w.interval_days && w.interval_days !== 7
-                        ? ` · ${w.interval_days}d since previous`
-                        : ""}
-                    </span>
-                  </>
-                }
-                value={
-                  w.tdee !== null ? (
-                    <>
-                      {fmt.kcal(w.tdee)}
-                      <span className="row-sub">{fmt.kg(w.avg_weight_kg)}</span>
-                    </>
-                  ) : (
-                    <>
-                      —<span className="row-sub">{fmt.kg(w.avg_weight_kg)}</span>
-                    </>
-                  )
-                }
-              />
-            ))
-          )}
-        </Card>
-      </Section>
-    </>
+        <div>
+          <Section title="Weeks">
+            {weeks.length === 0 ? (
+              <Empty title="Nothing logged yet">
+                Each week shows up here once weights and calories arrive.
+              </Empty>
+            ) : (
+              <>
+                <table className="table num">
+                  <thead>
+                    <tr>
+                      <th scope="col">Week</th>
+                      <th scope="col" className="right">
+                        Weight
+                      </th>
+                      <th scope="col" className="right">
+                        Burned
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.map((w) => (
+                      <tr key={`${w.iso_year}-${w.iso_week}`}>
+                        <th scope="row">
+                          <ConfidenceDot level={w.confidence} /> {w.iso_week}
+                        </th>
+                        <td className="right">{fmt.kg(w.avg_weight_kg)}</td>
+                        <td className="right">
+                          {w.tdee === null ? "—" : `${fmt.kcal(w.tdee)} kcal`}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {weeks.length > RECENT_WEEKS ? (
+                  <button
+                    type="button"
+                    className="link link-line"
+                    onClick={() => setAllWeeks((v) => !v)}
+                  >
+                    {allWeeks
+                      ? `Show the last ${RECENT_WEEKS} weeks`
+                      : `Show all ${weeks.length} weeks`}
+                  </button>
+                ) : null}
+                <p className="note">
+                  <span className="mark mark-good" /> well logged{" "}
+                  <span className="mark mark-fair" /> partly{" "}
+                  <span className="mark mark-low" /> hardly. The mark only describes
+                  the week: every week counts toward the estimate.
+                </p>
+              </>
+            )}
+          </Section>
+        </div>
+      </div>
+    </div>
   );
 }

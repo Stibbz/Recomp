@@ -13,6 +13,8 @@ type Entry = {
   waist_cm: number | null;
   chest_cm: number | null;
   notes: string | null;
+  biceps_cm: number | null;
+  updated_at: string;
   photos: never[];
 };
 
@@ -24,6 +26,8 @@ const EXISTING: Entry = {
   bodyfat_pct: 18.4,
   waist_cm: 88.5,
   chest_cm: 104.0,
+  biceps_cm: 36.0,
+  updated_at: "2025-09-01T08:00:00",
   notes: "Felt flat all week — travel, and the sleep was rubbish.",
   photos: [],
 };
@@ -35,8 +39,7 @@ export const New = () => (
   <EntryForm
     entry={null}
     showBodyfat
-    onDone={noop}
-    onCancel={noop}
+    onLeave={noop}
     onReload={noop}
   />
 );
@@ -46,8 +49,7 @@ export const Editing = () => (
   <EntryForm
     entry={EXISTING}
     showBodyfat
-    onDone={noop}
-    onCancel={noop}
+    onLeave={noop}
     onReload={noop}
   />
 );
@@ -60,8 +62,7 @@ export const WithoutBodyfat = () => (
   <EntryForm
     entry={EXISTING}
     showBodyfat={false}
-    onDone={noop}
-    onCancel={noop}
+    onLeave={noop}
     onReload={noop}
   />
 );

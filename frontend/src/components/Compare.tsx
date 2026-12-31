@@ -1,13 +1,14 @@
 import { useState } from "react";
 import type { Angle, ProgressEntry } from "../api/types";
-import { Card, Empty, NavBar, Section, fmt } from "./ui";
+import { photoUrl } from "../lib/photo-url";
+import { Empty, NavBar, Section, Segments, fmt } from "./ui";
 
 /* Two photos of the same angle, one wiping across the other.
  *
  * A side-by-side pair is the obvious layout and it is the wrong one on a phone:
  * two 40%-width images of the same person, months apart, look like two pictures
  * of the same person. Overlaying them so the same body part sits in the same
- * place is what makes the difference legible — the eye compares an edge, not two
+ * place is what makes the difference legible: the eye compares an edge, not two
  * thumbnails.
  *
  * The default pair is the earliest and the latest entry that both have the
@@ -25,10 +26,10 @@ function photoFor(entry: ProgressEntry | undefined, angle: Angle) {
 
 export function Compare({
   entries,
-  onClose,
+  onBack,
 }: {
   entries: ProgressEntry[];
-  onClose: () => void;
+  onBack: () => void;
 }) {
   // Oldest first: this screen reads left to right, then and now.
   const ordered = [...entries].sort((a, b) => a.date.localeCompare(b.date));
@@ -43,124 +44,96 @@ export function Compare({
   const [rightId, setRightId] = useState<number | null>(null);
   const [position, setPosition] = useState(50);
 
-  const left =
-    withAngle.find((e) => e.id === leftId) ?? withAngle[0] ?? undefined;
+  const left = withAngle.find((e) => e.id === leftId) ?? withAngle[0];
   const right =
-    withAngle.find((e) => e.id === rightId) ??
-    withAngle[withAngle.length - 1] ??
-    undefined;
+    withAngle.find((e) => e.id === rightId) ?? withAngle[withAngle.length - 1];
 
   const leftPhoto = photoFor(left, angle);
   const rightPhoto = photoFor(right, angle);
 
   return (
-    <>
-      <NavBar
-        title="Compare"
-        action={
-          <button type="button" className="nav-action" onClick={onClose}>
-            Done
-          </button>
-        }
-      />
+    <div className="page page-form">
+      <NavBar title="Compare photos" onBack={onBack} />
 
       {angles.length === 0 ? (
-        <Section>
-          <Card>
-            <Empty title="No photos yet">
-              Add a photo to two entries and this screen wipes one across the
-              other.
-            </Empty>
-          </Card>
-        </Section>
+        <Empty title="No photos yet">
+          Add a photo to two check-ins, and this page wipes one across the other.
+        </Empty>
       ) : (
         <>
           {angles.length > 1 ? (
             <Section>
-              <div className="chip-row">
-                {angles.map((a) => (
-                  <button
-                    key={a}
-                    type="button"
-                    className="chip"
-                    aria-pressed={angle === a}
-                    onClick={() => {
-                      setAngle(a);
-                      // The pair is per angle; a stale id would silently fall
-                      // back to the defaults anyway, so clear it explicitly.
-                      setLeftId(null);
-                      setRightId(null);
-                    }}
-                  >
-                    {LABEL[a]}
-                  </button>
-                ))}
-              </div>
+              <Segments
+                label="Angle"
+                options={angles.map((a) => ({ value: a, label: LABEL[a] }))}
+                value={angle}
+                onChange={(a) => {
+                  setAngle(a);
+                  // The pair is per angle.
+                  setLeftId(null);
+                  setRightId(null);
+                }}
+              />
             </Section>
           ) : null}
 
           <Section>
-            <Card>
-              {leftPhoto === null || rightPhoto === null ? (
-                <Empty title="One photo at this angle">
-                  A comparison needs two. Add this angle to another entry.
-                </Empty>
-              ) : (
-                <>
-                  <div className="compare">
-                    <img
-                      className="compare-base"
-                      src={`/api/photos/${rightPhoto.id}`}
-                      alt={`${LABEL[angle]} photo from ${fmt.date(right!.date)}`}
-                    />
-                    <img
-                      className="compare-overlay"
-                      style={{ clipPath: `inset(0 ${100 - position}% 0 0)` }}
-                      src={`/api/photos/${leftPhoto.id}`}
-                      alt={`${LABEL[angle]} photo from ${fmt.date(left!.date)}`}
-                    />
-                    <div className="compare-divider" style={{ left: `${position}%` }} />
-                    <input
-                      className="compare-range"
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={position}
-                      onChange={(e) => setPosition(Number(e.target.value))}
-                      aria-label="Wipe between the two photos"
-                    />
-                  </div>
-                  <div className="compare-labels">
-                    <span>{fmt.date(left!.date)}</span>
-                    <span>{fmt.date(right!.date)}</span>
-                  </div>
-                </>
-              )}
-            </Card>
+            {withAngle.length < 2 || leftPhoto === null || rightPhoto === null ? (
+              <Empty title={`One ${LABEL[angle].toLowerCase()} photo so far`}>
+                A comparison needs two. Add this angle to another check-in.
+              </Empty>
+            ) : (
+              <>
+                <div className="compare">
+                  <img
+                    src={photoUrl(rightPhoto)}
+                    alt={`${LABEL[angle]} photo from ${fmt.date(right.date)}`}
+                  />
+                  <img
+                    style={{ clipPath: `inset(0 ${100 - position}% 0 0)` }}
+                    src={photoUrl(leftPhoto)}
+                    alt={`${LABEL[angle]} photo from ${fmt.date(left.date)}`}
+                  />
+                  <div className="compare-divider" style={{ left: `${position}%` }} />
+                  <input
+                    className="compare-range"
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={position}
+                    onChange={(e) => setPosition(Number(e.target.value))}
+                    aria-label="Wipe between the two photos"
+                  />
+                </div>
+                <div className="compare-labels">
+                  <span>{fmt.date(left.date)}</span>
+                  <span>{fmt.date(right.date)}</span>
+                </div>
+              </>
+            )}
           </Section>
 
-          <Section title="Then">
-            <Card>
-              <EntryPicker
-                entries={withAngle}
-                selectedId={left?.id ?? null}
-                onSelect={setLeftId}
-              />
-            </Card>
-          </Section>
-
-          <Section title="Now">
-            <Card>
-              <EntryPicker
-                entries={withAngle}
-                selectedId={right?.id ?? null}
-                onSelect={setRightId}
-              />
-            </Card>
-          </Section>
+          {withAngle.length > 2 ? (
+            <>
+              <Section title="Left photo">
+                <EntryPicker
+                  entries={withAngle}
+                  selectedId={left?.id ?? null}
+                  onSelect={setLeftId}
+                />
+              </Section>
+              <Section title="Right photo">
+                <EntryPicker
+                  entries={withAngle}
+                  selectedId={right?.id ?? null}
+                  onSelect={setRightId}
+                />
+              </Section>
+            </>
+          ) : null}
         </>
       )}
-    </>
+    </div>
   );
 }
 
@@ -174,7 +147,7 @@ function EntryPicker({
   onSelect: (id: number) => void;
 }) {
   return (
-    <div className="picker-row">
+    <div className="chip-row">
       {entries.map((e) => (
         <button
           key={e.id}

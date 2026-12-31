@@ -18,15 +18,17 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from ..config import get_settings
 from ..db import get_session
 from ..deps import current_user
-from ..models import Goal, Photo, ProgressEntry, User
+from ..models import Goal, Photo, ProgressEntry, User, utcnow
 from ..schemas import (
     PhotoOut,
     ProgressEntryIn,
@@ -106,16 +108,9 @@ async def create_entry(
     and the side one this evening is filling in the same entry, not colliding
     with it.
     """
-    existing = await db.scalar(
-        select(ProgressEntry).where(
-            ProgressEntry.user_id == user.id, ProgressEntry.date == body.date
-        )
-    )
-    if existing is not None:
-        for field, value in body.model_dump(exclude_unset=True).items():
-            setattr(existing, field, value)
-        await db.commit()
-        return _serialise(await _load_entry(db, user, existing.id))
+    merged = await _merge_into_existing(db, user, body)
+    if merged is not None:
+        return merged
 
     active = await db.scalar(
         select(Goal).where(Goal.user_id == user.id, Goal.is_active.is_(True))
@@ -129,8 +124,36 @@ async def create_entry(
         **body.model_dump(),
     )
     db.add(entry)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # A double tap: the other request made this day's entry first.
+        await db.rollback()
+        await db.refresh(user)
+        merged = await _merge_into_existing(db, user, body)
+        if merged is None:
+            raise
+        return merged
     return _serialise(await _load_entry(db, user, entry.id))
+
+
+async def _merge_into_existing(
+    db: AsyncSession, user: User, body: ProgressEntryIn
+) -> ProgressEntryOut | None:
+    existing = await db.scalar(
+        select(ProgressEntry).where(
+            ProgressEntry.user_id == user.id, ProgressEntry.date == body.date
+        )
+    )
+    if existing is None:
+        return None
+    # Only what was filled in. A blank field on a second check-in of the day
+    # means "not measured this time", and used to erase the morning's figure.
+    # Clearing one is what PATCH is for.
+    for field, value in body.model_dump(exclude_unset=True, exclude_none=True).items():
+        setattr(existing, field, value)
+    await db.commit()
+    return _serialise(await _load_entry(db, user, existing.id))
 
 
 @router.patch("/api/progress/{entry_id}", response_model=ProgressEntryOut)
@@ -141,7 +164,10 @@ async def update_entry(
     db: AsyncSession = Depends(get_session),
 ) -> ProgressEntryOut:
     entry = await _load_entry(db, user, entry_id)
-    fields = patch.model_dump(exclude_unset=True)
+    fields = patch.model_dump(exclude_unset=True, exclude={"if_updated_at"})
+
+    if patch.if_updated_at is not None and patch.if_updated_at != entry.updated_at:
+        raise HTTPException(status_code=409, detail="changed elsewhere")
 
     new_date = fields.get("date")
     if new_date is not None and new_date != entry.date:
@@ -212,7 +238,10 @@ async def upload_photo(
     entry = await _load_entry(db, user, entry_id)
 
     try:
-        processed = photostore.process(await file.read())
+        # One byte past the limit is enough to refuse it. Decoding takes a second
+        # of CPU, so it runs off the event loop: everyone else keeps being served.
+        raw = await file.read(photostore.MAX_UPLOAD_BYTES + 1)
+        processed = await run_in_threadpool(photostore.process, raw)
     except photostore.ImageRejected as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -229,6 +258,9 @@ async def upload_photo(
     row.width = processed.width
     row.height = processed.height
     row.bytes = len(processed.data)
+    # Replacing keeps the id, and the image is cached for a day. The screens put
+    # this in the address, so a new photo is a new address.
+    row.created_at = utcnow()
 
     await db.commit()
     await db.refresh(row)

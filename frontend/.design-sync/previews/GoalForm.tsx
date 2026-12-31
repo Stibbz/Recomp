@@ -67,10 +67,10 @@ const noop = () => {};
 
 /** A fresh goal: the ladder is suggested from the defaults before anything is
  *  typed, and the implied weekly rate updates as the target moves. */
-export const New = () => <GoalForm goal={null} onDone={noop} onCancel={noop} />;
+export const New = () => <GoalForm goal={null} onLeave={noop} onReload={noop} />;
 
 /** Editing a live goal, with a six-rung checkpoint ladder and two segments at
  *  different rates. */
 export const Editing = () => (
-  <GoalForm goal={EXISTING} onDone={noop} onCancel={noop} />
+  <GoalForm goal={EXISTING} onLeave={noop} onReload={noop} />
 );

@@ -9,13 +9,14 @@ spec -- not the sketch in §5.2.
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timezone
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import case, func, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import clock
 from ..config import get_settings
 from ..db import get_session
 from ..deps import bearer_token, resolve_ingest_token
@@ -26,6 +27,8 @@ from ..services.healthexport import (
     PayloadError,
     parse_payload,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["ingest"])
 
@@ -207,10 +210,26 @@ async def prune_raw_payloads(db: AsyncSession, user_id: int, keep: int) -> int:
     return pruned
 
 
+async def _read_capped(request: Request) -> tuple[bytes, int]:
+    """The body, but never more of it in memory than would be accepted.
+
+    Returns what was read and how large it is known to be; past the limit the
+    rest is left unread.
+    """
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_INGEST_BYTES:
+        return b"", int(declared)
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_INGEST_BYTES:
+            return b"", len(body)
+    return bytes(body), len(body)
+
+
 @router.post("/api/ingest")
 async def ingest(request: Request, db: AsyncSession = Depends(get_session)) -> dict:
-    body = await request.body()
-    size = len(body)
+    body, size = await _read_capped(request)
 
     if size > MAX_INGEST_BYTES:
         await record_event(
@@ -246,7 +265,9 @@ async def ingest(request: Request, db: AsyncSession = Depends(get_session)) -> d
 
     try:
         payload = json.loads(raw)
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
+        # ValueError covers JSONDecodeError and a number too long to parse;
+        # RecursionError is a body nested deeper than any phone would send.
         await record_event(
             db,
             user_id=token.user_id,
@@ -259,12 +280,19 @@ async def ingest(request: Request, db: AsyncSession = Depends(get_session)) -> d
         await db.commit()
         raise HTTPException(status_code=400, detail="body is not valid JSON")
 
-    today = datetime.now(timezone.utc).date()
+    today = clock.today()
     try:
         result = parse_payload(
             payload, today=today, rollover_hour=settings.day_rollover_hour
         )
-    except PayloadError as exc:
+    except Exception as exc:
+        # Log first, parse second (§5.2) has to hold for a parser bug as well: a
+        # 500 leaves no event, so the phone fails daily with nothing to look at.
+        if isinstance(exc, PayloadError):
+            reason = str(exc)
+        else:
+            logger.exception("ingest parser failed")
+            reason = f"the parser could not handle this body ({type(exc).__name__})"
         await record_event(
             db,
             user_id=token.user_id,
@@ -272,10 +300,10 @@ async def ingest(request: Request, db: AsyncSession = Depends(get_session)) -> d
             http_status=400,
             payload_bytes=size,
             raw_payload=raw,
-            parse_error=str(exc),
+            parse_error=reason,
         )
         await db.commit()
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=reason)
 
     for day in result.days:
         await upsert_daily_log(db, token.user_id, day)

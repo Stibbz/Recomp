@@ -45,13 +45,16 @@ def build_anchors(
 ) -> list[Anchor]:
     """Sorted anchors: week 0, then each checkpoint carrying a target weight,
     then the goal target -- appended only if no checkpoint already sits there.
+
+    A checkpoint past the target is ignored. Shortening a goal leaves one behind,
+    and the line would otherwise run on past the end and back up to it.
     """
+    final_week = week_of(target_date, start_date)
     by_week: dict[int, float] = {0: start_weight_kg}
     for week, weight in checkpoints:
-        if weight is not None and week > 0:
+        if weight is not None and 0 < week <= final_week:
             by_week[week] = weight
 
-    final_week = week_of(target_date, start_date)
     if final_week > 0 and final_week not in by_week:
         by_week[final_week] = target_weight_kg
 

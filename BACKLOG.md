@@ -26,7 +26,7 @@ Every claim here was checked against the code, not inferred from the spec.
 |---|---|---|
 | `POST /api/daily` | Create or overwrite one day's weight/calories | There is no hand-entry path for a *day*. `EntryForm` writes `/api/progress`, which is a different record. If ingest misses a day, the only repair is the CSV import. |
 | `DELETE /api/daily/{day}` | Remove a day outright | The Data screen only toggles exclusion flags. Nothing can delete a row. |
-| `PATCH /api/checkpoints/{id}` | Edit a single checkpoint | `GoalForm` deletes every removed checkpoint and re-POSTs the rest, so the PATCH route is never exercised. |
+| `PATCH /api/checkpoints/{id}`, `POST /api/goals/{id}/checkpoints`, `DELETE /api/checkpoints/{id}` | Edit single checkpoints | `GoalForm` now sends the whole ladder inside the goal's own POST or PATCH, so a plan is saved entirely or not at all. |
 | `GET /api/me/tokens` | List ingest tokens | Redundant: `GET /api/me/ingest-status` already returns `tokens`, and that is what Settings reads. |
 
 **Worth deciding:** is `POST /api/daily` / `DELETE /api/daily/{day}` a missing
@@ -49,8 +49,8 @@ Twenty-five in total. Grouped by whether they're worth surfacing.
 | `seed_value` | `Tdee` | The bodyweight-only starting estimate, i.e. what the number was before it was measured. |
 | `avg_calories`, `days_with_weight`, `days_with_calories` | `WeeklyTdee` | The weekly table shows `n_complete` and a confidence dot but not the averages behind them. |
 
-→ **Needs a design.** A "how this number is made" disclosure on the TDEE screen
-would absorb all eight. That is one design, not eight.
+→ **Done** (31 Dec 2026), except the weekly averages of calories and day counts:
+"How this number is made" on the TDEE screen shows the rest.
 
 **Configuration the API accepts but the UI can't change:**
 
@@ -95,21 +95,8 @@ Most are harmless. Two stand out:
 
 Short list — the app is tight. Nothing here is user-visible breakage.
 
-- **`.compare-base` / `.compare-overlay`** (`Compare.tsx`) — className hooks with
-  no CSS rule anywhere. The layering actually comes from `.compare img` plus the
-  inline `clipPath`. Harmless, but they read as if they style something.
-- **`.photo-slot`** (`EntryForm.tsx`) — same: a wrapper div whose class has no
-  rule. Layout comes from the `.photo-slots` grid.
-- **`windowPoints`** is `export`ed from `TrendChart.tsx` but only used inside
-  that file. It is deliberately excluded from the design system barrel, so the
-  export buys nothing.
-- **Tokens with no consumer yet** — added in the dark-first commit for the
-  dashboard that hasn't been built: `--metric-dietary`,
-  `--metric-dietary-fill`, `--metric-weight-fill`, `--habit-weight`,
-  `--habit-food`, `--habit-missed`, `--habit-partial-alpha`. `--metric-energy`
-  has exactly one consumer (`--habit-food` aliases it) and no visual use.
-  These are **intentional forward declarations**, not mistakes — but if the
-  dashboard is abandoned, they should go.
+Nothing at the moment: the unused class names, the needless export and the tokens
+for a dashboard that was never built went with the redesign of 31 Dec 2026.
 
 ---
 
@@ -125,13 +112,8 @@ Short list — the app is tight. Nothing here is user-visible breakage.
    are "wildly imprecise… only worth reading as a direction over months", which
    argues for a sparkline, not a target.
 
-2. **`n_complete` is still shown, and the rule says it means nothing.**
-   `Tdee.tsx` renders "*N* complete days" per week next to a `ConfidenceDot`.
-   But `CLAUDE.md` states plainly: *"No week is ever excluded from TDEE…
-   `confidence` on a weekly bucket is now descriptive only and gates nothing."*
-   Showing a count that reads like a gate, next to a dot that is explicitly not
-   a gate, invites exactly the misreading the §3.4 correction removed. Either
-   caption it as descriptive or drop the count.
+2. ~~**`n_complete` is still shown**~~ Dropped. The week's mark stays, with a line
+   saying that it only describes the week and that every week counts.
 
 3. **Two different "this day doesn't count" mechanisms.**
    Exclusion flags (`weight_excluded` / `calories_excluded`, user state, which
@@ -152,6 +134,16 @@ Short list — the app is tight. Nothing here is user-visible breakage.
    *secondary* palette. `.ds-sync/dark-check.mjs` exists to cover this but has
    to be re-created after each script restage. See
    `frontend/.design-sync/NOTES.md`.
+
+---
+
+7. **Switching a value off changes TDEE and not the trend.** The Data tab says so
+   ("leave it out of the TDEE calculation"), but a mistyped 915 still bends the
+   weight line. Leaving switched-off values out of the trend too would blank its
+   first days when the opening water weight is switched off. **Needs a decision.**
+
+8. **Goals saved before 31 Dec 2026 from east of Greenwich end a day early.**
+   Opening Edit goal and saving once puts the end date right.
 
 ---
 
@@ -187,7 +179,7 @@ of this list.
 
 Ranked by how much they'd add:
 
-1. **"How this number is made"** — a TDEE disclosure absorbing `reason`,
+1. ~~**"How this number is made"**~~ (done) — a TDEE disclosure absorbing `reason`,
    `slope_kg_per_day`, `mean_calories`, `span_days`, `seed_value` and the weekly
    averages. Highest value: it turns the app's central number from an assertion
    into an argument.

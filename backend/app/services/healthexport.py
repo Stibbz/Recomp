@@ -22,6 +22,7 @@ Pure functions over plain data; no database access.
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -301,9 +302,14 @@ def _first(entry: dict, keys: tuple[str, ...]):
 def _as_float(value, field: str) -> float:
     """Shortcuts sends numbers as strings often enough to be worth handling."""
     try:
-        return float(str(value).strip().replace(",", "."))
+        number = float(str(value).strip().replace(",", "."))
     except (TypeError, ValueError):
         raise PayloadError(f"{field}: {value!r} is not a number") from None
+    # "nan" and "inf" are floats to Python. SQLite stores the first as NULL and
+    # the second as something no total recovers from.
+    if not math.isfinite(number):
+        raise PayloadError(f"{field}: {value!r} is not a number")
+    return number
 
 
 def _resolve_moment(
@@ -345,10 +351,24 @@ def _resolve_moment(
     except ValueError:
         raise PayloadError(f"date: {text!r} is not a recognisable date") from None
 
+    if moment.year < 2:
+        # Year 1 is how some date pickers spell "empty", and it has no yesterday.
+        raise PayloadError(f"date: {text!r} is not a recognisable date")
     day = moment.date()
     if moment.hour < rollover_hour:
         day -= timedelta(days=1)
     return day, moment
+
+
+def _clock_order(moment: datetime | None, day: date) -> datetime:
+    """A key for "earliest of the day", on the time as the person's clock read it.
+
+    The offset is dropped because one payload may carry it on some samples and
+    not on others, and Python refuses to compare the two.
+    """
+    if moment is None:
+        return datetime.combine(day, datetime.min.time())
+    return moment.replace(tzinfo=None)
 
 
 def parse_local_date(value, *, rollover_hour: int = DAY_ROLLOVER_HOUR) -> date:
@@ -564,7 +584,7 @@ def parse_samples(
         if not WEIGHT_MIN_KG <= value <= WEIGHT_MAX_KG:
             errors.append(f"{day.isoformat()} weight: {value:.1f}kg is out of range")
             continue
-        key = moment or datetime.combine(day, datetime.min.time())
+        key = _clock_order(moment, day)
         if day not in weights or key < weights[day][0]:
             weights[day] = (key, value)
 
@@ -701,6 +721,8 @@ def parse_duration_metric(
                 "bound a segment"
             )
             continue
+        if (start.tzinfo is None) != (end.tzinfo is None):
+            start, end = start.replace(tzinfo=None), end.replace(tzinfo=None)
         if end <= start:
             errors.append(
                 f"{start.date().isoformat()} {metric.name}: a segment ending at "
@@ -769,6 +791,13 @@ def _sleep_episodes(
     Returns each episode as its outer bounds, so the seams inside one are
     spanned while a real break between two is not.
     """
+    # Offsets on some segments and not on others cannot be ordered; the clock
+    # readings can.
+    if len({bound.tzinfo is None for pair in segments for bound in pair}) > 1:
+        segments = [
+            (start.replace(tzinfo=None), end.replace(tzinfo=None))
+            for start, end in segments
+        ]
     episodes: list[tuple[datetime, datetime]] = []
     for start, end in sorted(segments):
         if episodes and (
@@ -798,6 +827,8 @@ def parse_metric(
     picked. `weight_values` / `energy_values` forced a new key per metric, which
     is the whole reason this shape exists; both still parse.
     """
+    if not isinstance(entry, dict):
+        raise PayloadError(f"expected an object, got {type(entry).__name__}")
     metric = resolve_metric(_single(_first(entry, _METRIC_KEYS), "metric"))
 
     if metric.aggregate == "duration":
@@ -839,7 +870,7 @@ def parse_metric(
             # Exactly zero means "Health had nothing", not a reading of zero.
             if value == 0:
                 continue
-            key = moment or datetime.combine(day, datetime.min.time())
+            key = _clock_order(moment, day)
             if day not in first or key < first[day][0]:
                 first[day] = (key, value)
         else:

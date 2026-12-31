@@ -1,3 +1,9 @@
+/* Layout and components. Values live in tokens.css.
+ *
+ * Hierarchy here is a gap first, then a bold label, then a step of background.
+ * There is no box around a group and no line between rows; the only borders are
+ * on controls, and the only shadows on what floats. */
+
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
@@ -14,924 +20,1261 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
-  font-size: 17px;
-  line-height: 1.45;
+  font-size: var(--fs-body);
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
   overscroll-behavior-y: contain;
 }
 
-/* Any figure that can change gets tabular numerals, so the layout does not
-   jitter as values update. */
+h1,
+h2,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Figures that change or sit in a column. */
 .num {
   font-variant-numeric: tabular-nums;
 }
 
-/* `height`, not `min-height`. main below is the scroll container, and it only
-   becomes one if this box has a definite height to divide up -- with
-   min-height it grows to fit its content instead, main never develops overflow
-   of its own, and the document scrolls behind it. That looks fine until you
-   use a wheel: main is still an overflow:auto scroll container with nothing to
-   scroll, and its `overscroll-behavior: contain` stops the event chaining out
-   to the document, so the wheel does nothing and only the scrollbar works. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- frame ---------- */
+
+/* `height`, not `min-height`. main is the scroll container and only becomes one
+   if this box has a definite height to divide up; with min-height it grows to fit
+   instead, and the wheel stops working (see CLAUDE.md). */
 .app {
   display: flex;
   flex-direction: column;
   height: 100%;
 }
 
-/* ---------- test data strip (development aid) ---------- */
-
-/* A sibling of main rather than something inside it: main is the scroll
-   container, so a strip placed here cannot be scrolled away from. Red is
-   deliberate and within §8.1 -- fake numbers presented as real is a
-   data-quality condition, not a judgement about a weight. */
-.test-strip {
-  flex: none;
-  padding: calc(env(safe-area-inset-top) + 6px) 14px 6px;
-  background: var(--danger);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 590;
-  text-align: center;
-  letter-spacing: 0.01em;
+main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  container-type: inline-size;
 }
 
-/* ---------- nav bar ---------- */
-
-.nav {
+/* The status bar on an iPhone is see-through; this keeps text from running under
+   it once the page scrolls. */
+main::before {
+  content: "";
+  display: block;
   position: sticky;
   top: 0;
-  z-index: 10;
-  padding-top: env(safe-area-inset-top);
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  border-bottom: 0.5px solid var(--separator);
+  z-index: 2;
+  height: env(safe-area-inset-top);
+  background: var(--bg);
 }
 
-/* The bar itself spans the viewport -- its blur and hairline are the edge of
-   the app -- while its contents line up with the reading column beneath. Same
-   trick as `.section`: the max-width includes the gutters, so the inner content
-   box lands on --content-max exactly. */
-.nav-inner {
-  height: var(--nav-h);
+.page {
+  max-width: calc(var(--w-wide) + var(--s-2) * 2);
+  padding: 0 var(--s-2) var(--s-4);
+}
+
+.page-form {
+  max-width: calc(var(--w-form) + var(--s-2) * 2);
+}
+
+.columns > * {
+  max-width: var(--w-read);
+}
+
+.columns > * + * {
+  margin-top: var(--s-3);
+}
+
+/* The first column answers the question, the second holds the detail. */
+@container (min-width: 960px) {
+  .columns {
+    display: grid;
+    grid-template-columns: minmax(0, var(--w-read)) minmax(0, 352px);
+    gap: 0 var(--s-4);
+    align-items: start;
+  }
+
+  .columns > * + * {
+    margin-top: 0;
+  }
+}
+
+/* ---------- title row ---------- */
+
+.nav {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 var(--gutter);
-  max-width: calc(var(--content-max) + var(--gutter) * 2);
-  margin-inline: auto;
-}
-
-/* Keeps anything in the leading slot attached to the title rather than letting
-   space-between throw the two to opposite edges. */
-.nav-lead {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-/* ---------- test data switch (development aid) ---------- */
-
-/* Filled when live, an outline when not: the state has to be readable from
-   across the room, because the cost of misreading it is typing a real weigh-in
-   into a throwaway dataset. Red is within §8.1 -- fake numbers presented as
-   real is a data-quality condition, not a judgement about a weight. */
-.test-toggle {
-  flex: none;
-  min-height: 28px;
-  padding: 0 10px;
-  border-radius: var(--r-sm, 8px);
-  border: 1px solid var(--danger);
-  background: none;
-  color: var(--danger);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  cursor: pointer;
-}
-
-.test-toggle-on {
-  background: var(--danger);
-  color: #fff;
-}
-
-.test-toggle[disabled] {
-  opacity: 0.5;
+  gap: var(--s-1);
+  min-height: 56px;
+  padding: var(--s-1) 0;
 }
 
 .nav h1 {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 590;
-  letter-spacing: -0.01em;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-title);
+  font-weight: var(--fw-title);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
 }
 
-.nav-action {
-  min-width: 44px;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  background: none;
-  border: 0;
+.nav h1:focus {
+  outline: none;
+}
+
+.icon-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
   padding: 0;
-  color: var(--interactive);
-  font: inherit;
-  font-size: 15px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: none;
+  color: var(--text);
   cursor: pointer;
 }
 
-.nav-action:active {
-  opacity: 0.4;
+.icon-btn svg {
+  width: 22px;
+  height: 22px;
 }
 
-/* ---------- scroll body ---------- */
-
-main {
-  flex: 1;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  padding: 8px 0 calc(var(--tab-h) + env(safe-area-inset-bottom) + 24px);
+/* The arrow lines up with the text below it, not with its own hit area. */
+.nav > .icon-btn:first-child {
+  margin-left: calc((22px - var(--control)) / 2);
 }
 
-/* One reading column, centred, at every width. Below --content-max nothing
-   changes: max-width does not bind, the gutters are the 16px they always were.
-   Above it the section stops growing and the auto margins take up the slack. */
-.section {
-  padding: 0 var(--gutter);
-  margin: 22px auto 0;
-  max-width: calc(var(--content-max) + var(--gutter) * 2);
+.nav > .icon-btn:last-child {
+  margin-right: calc((22px - var(--control)) / 2);
 }
 
-.section:first-child {
-  margin-top: 12px;
-}
+/* ---------- strips above the page ---------- */
 
-.section-title {
-  margin: 0 0 7px 4px;
-  font-size: 13px;
-  font-weight: 400;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-2);
-}
-
-/* The title's own line, so an info disclosure or a toggle can sit beside it
-   without pushing the card down. */
-.section-head {
+.strip {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  min-height: 22px;
-  /* The anchor for an opened info panel, which floats below the head rather
-     than opening inside this row -- a <details> that expands in place would
-     squeeze the title into a one-word column beside it. */
-  position: relative;
-}
-
-.section-head .section-title {
-  flex: 1 1 auto;
-}
-
-.section-head .section-title {
-  margin-bottom: 7px;
-}
-
-/* ---------- information, on request ---------- */
-
-/* Closed by default and open in place. The rules behind a mark are worth a lot
-   the first time and nothing every time after, so they get a target rather
-   than permanent screen space. */
-.info {
-  margin: 0 4px 7px;
-}
-
-.info > summary {
-  list-style: none;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  /* The visible dot is 20px; the target around it is a real one. */
-  width: 44px;
-  height: 28px;
-  margin: -4px -12px -4px 0;
-}
-
-.info > summary::-webkit-details-marker {
-  display: none;
-}
-
-.info-dot {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  border: 1px solid var(--text-2);
-  color: var(--text-2);
-  font-size: 12px;
-  font-style: italic;
-  font-weight: 590;
-  line-height: 1;
-}
-
-.info[open] .info-dot {
-  background: var(--interactive);
-  border-color: var(--interactive);
-  color: var(--interactive-ink);
-}
-
-.info > summary:active .info-dot {
-  opacity: 0.5;
-}
-
-.info-body {
-  background: var(--surface-2);
-  border-radius: var(--r-lg);
-  padding: 14px 16px;
-  margin-top: 6px;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--text-2);
-}
-
-/* Inside a section head it floats over what follows instead of pushing the
-   page around: an explanation is read and dismissed, and content that jumps
-   down and back up again costs the reader their place. */
-.section-head .info {
-  position: static;
-  margin: 0;
-}
-
-.section-head .info-body {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  z-index: 5;
-  box-shadow: 0 8px 28px rgb(0 0 0 / 0.28);
-}
-
-.info-body p {
-  margin: 0 0 10px;
-}
-
-.info-body p:last-child {
-  margin-bottom: 0;
-}
-
-.info-body strong {
-  color: var(--text);
-  font-weight: 590;
-}
-
-/* ---------- grouped list ---------- */
-
-.card {
+  flex-wrap: wrap;
+  gap: 0 var(--s-2);
+  padding: calc(env(safe-area-inset-top) + var(--s-1)) var(--s-2) var(--s-1);
   background: var(--surface);
-  border-radius: var(--r-lg);
-  overflow: hidden;
+  border-bottom: 2px solid var(--caution);
+}
+
+.strip + .strip {
+  padding-top: var(--s-1);
+}
+
+/* Red is within §8.1: made-up numbers that look real are a data-quality
+   condition, not a judgement about a weight. */
+.strip-test {
+  border-bottom-color: var(--danger);
+}
+
+.strip-test strong {
+  color: var(--danger);
+}
+
+/* ---------- groups ---------- */
+
+.section {
+  margin-top: var(--s-3);
+}
+
+.section:first-child {
+  margin-top: 0;
+}
+
+.section-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-1);
+  margin-bottom: var(--s-1);
+}
+
+.section-title {
+  font-size: var(--fs-group);
+  font-weight: var(--fw-label);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-2);
 }
 
 .card + .card {
-  margin-top: 12px;
+  margin-top: var(--s-2);
 }
 
-/* The goal's own name, at the head of the list that is its contents. Not a
-   .section-title: that is a category label in small caps, and this is something
-   a person chose to call their plan. */
 .card-title {
-  margin: 0;
-  padding: 13px 16px 11px;
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.card-title + .row {
-  border-top: 0.5px solid var(--separator);
+  font-weight: var(--fw-label);
+  overflow-wrap: anywhere;
 }
 
 .row {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 14px;
-  min-height: 44px;
-  padding: 11px 16px;
-  font-size: 16px;
+  gap: var(--s-2);
+  padding: var(--s-half) 0;
 }
 
 .row + .row {
-  border-top: 0.5px solid var(--separator);
+  margin-top: var(--s-half);
 }
 
 .row-label {
-  color: var(--text);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .row-value {
-  color: var(--text-2);
+  flex: none;
+  max-width: 60%;
   text-align: right;
+  overflow-wrap: anywhere;
 }
 
 .row-sub {
   display: block;
-  font-size: 13px;
-  color: var(--text-2);
-  margin-top: 1px;
-}
-
-.pad {
-  padding: 16px;
-}
-
-/* ---------- form rows ---------- */
-
-/* Inputs sit inside the same grouped list as everything else, so a goal reads
-   as the same object whether you are looking at it or editing it. */
-
-.row-field {
-  cursor: text;
-}
-
-.row-input {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-}
-
-.row-input .row-sub {
-  display: inline;
-  margin: 0;
-}
-
-.row-form {
-  display: block;
-}
-
-.field-grid {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-}
-
-.field-grid label {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1;
-  min-width: 0;
-}
-
-.field-grid label span {
-  font-size: 13px;
+  font-size: var(--fs-sub);
   color: var(--text-2);
 }
 
-input[type="text"],
-input[type="date"],
-input[type="number"] {
-  width: 100%;
-  min-height: 44px;
-  border: 0.5px solid var(--separator);
-  border-radius: var(--r-md);
-  background: var(--bg);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 16px;
-  font-variant-numeric: tabular-nums;
-  padding: 8px 10px;
+.row-switch {
+  align-items: center;
 }
 
-.row-field input {
-  text-align: right;
+/* A row that is itself the target reaches a little past the column, so its
+   highlight has room around the text. */
+.row-tappable {
+  width: calc(100% + var(--s-2));
+  min-height: var(--control);
+  margin-inline: calc(var(--s-1) * -1);
+  padding: var(--s-half) var(--s-1);
   border: 0;
+  border-radius: var(--r-control);
   background: none;
-  min-height: 22px;
-  padding: 0;
-  width: auto;
-  max-width: 10rem;
-}
-
-.row-form input[type="text"] {
-  margin-top: 10px;
-}
-
-input:focus-visible {
-  outline: 2px solid var(--interactive);
-  outline-offset: 1px;
-}
-
-.btn-row {
-  display: flex;
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.btn-row .btn {
-  flex: 1;
-}
-
-/* ---------- chips ---------- */
-
-.chip-row {
-  display: flex;
-  gap: 8px;
-}
-
-.chip {
-  flex: 1;
-  min-height: 44px;
-  border: 0;
-  border-radius: var(--r-md);
-  background: var(--surface);
-  color: var(--interactive);
-  font-family: inherit;
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
+  text-align: left;
   cursor: pointer;
 }
 
-.chip[aria-pressed="true"] {
-  background: var(--interactive);
-  color: var(--interactive-ink);
-  font-weight: 590;
+.pad {
+  padding: var(--s-1) 0;
 }
 
-.chip:active {
-  opacity: 0.6;
-}
-
-/* ---------- rate readout ---------- */
-
-/* The colour is a nudge toward the durable band, so it has to sit right beside
-   the number it describes -- and the label repeats it in words, because colour
-   alone would say nothing to a reader who cannot separate green from amber. */
-
-.rate {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 590;
-}
-
-.rate-label {
+.note {
+  margin-top: var(--s-1);
+  font-size: var(--fs-sub);
   color: var(--text-2);
-  font-weight: 400;
+  max-width: 66ch;
 }
 
-.row-meta {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 8px;
+.note:first-child {
+  margin-top: 0;
 }
-
-.row-meta .row-sub {
-  display: inline;
-  margin: 0;
-}
-
-/* ---------- headline ---------- */
-
-.headline {
-  padding: 22px 16px 20px;
-  text-align: center;
-}
-
-.headline .value {
-  font-size: 44px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.05;
-}
-
-.headline .unit {
-  font-size: 17px;
-  font-weight: 400;
-  color: var(--text-2);
-  margin-left: 5px;
-}
-
-.headline .caption {
-  margin-top: 5px;
-  font-size: 14px;
-  color: var(--text-2);
-}
-
-/* ---------- empty / progress states ---------- */
 
 .empty {
-  padding: 26px 20px;
-  text-align: center;
   color: var(--text-2);
-  font-size: 15px;
+  max-width: 60ch;
 }
 
 .empty strong {
   display: block;
   color: var(--text);
-  font-size: 17px;
-  font-weight: 590;
-  margin-bottom: 6px;
 }
 
-.meter {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--surface-2);
-  overflow: hidden;
-  margin: 14px 0 0;
+/* ---------- headline ---------- */
+
+.headline {
+  padding-bottom: var(--s-1);
 }
 
-.meter span {
-  display: block;
-  height: 100%;
-  border-radius: 3px;
-  background: var(--metric-weight);
+.headline .value {
+  font-size: var(--fs-title);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
 }
 
-/* ---------- dots ---------- */
-
-/* ---------- mandatory check-ins ---------- */
-
-/* The one place in the app that is allowed to be insistent. A checkpoint's
-   photo can only be taken at the checkpoint -- miss the week and that
-   comparison is gone for good -- so an overdue check-in gets a heavier banner
-   than anything else here. Still not red: §8.1 reserves that for data quality
-   and destructive actions, and a missed measurement is neither. */
-.banner-urgent {
-  border-left-width: 4px;
-  border-left-color: var(--caution);
-  background: var(--surface-2);
-  color: var(--text);
+.headline .unit {
+  margin-left: var(--s-1);
+  font-size: var(--fs-body);
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--text-2);
 }
 
-.banner-urgent strong {
-  color: var(--text);
+.headline .caption {
+  color: var(--text-2);
 }
 
-.checkin-when {
+/* ---------- tables ---------- */
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th,
+.table td {
+  height: var(--table-row);
+  padding: 0 var(--s-1);
+  text-align: left;
+  font-weight: 400;
+}
+
+.table th:first-child,
+.table td:first-child {
+  padding-left: 0;
+}
+
+.table th:last-child,
+.table td:last-child {
+  padding-right: 0;
+}
+
+.table thead th {
+  font-size: var(--fs-sub);
+  color: var(--text-2);
+}
+
+.table .right {
+  text-align: right;
+}
+
+.table .quiet {
+  color: var(--text-2);
+}
+
+/* ---------- buttons ---------- */
+
+.btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
+  justify-content: center;
+  min-height: var(--control);
+  padding: var(--s-half) var(--s-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: var(--fw-label);
+  text-decoration: none;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    background-color var(--t-press) var(--ease),
+    transform var(--t-press) var(--ease);
+}
+
+.btn:active:not(:disabled),
+.chip:active,
+.icon-btn:active {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* The total is unknown, so the bar moves rather than fills. */
+.btn[aria-busy="true"] {
+  opacity: 1;
+}
+
+.btn[aria-busy="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 40%;
+  height: 3px;
+  background: currentColor;
+  animation: sweep 1.1s linear infinite;
+}
+
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+.btn-quiet {
+  background: transparent;
+  border-color: var(--outline);
+  color: var(--text);
+}
+
+.btn-bare {
+  background: transparent;
+  color: var(--text);
+  padding-inline: var(--s-1);
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: var(--fw-label);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* A text button on its own line still needs a fingertip's height. */
+.link-line {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control);
+}
+
+/* ---------- the bottom row ---------- */
+
+/* Main button last on the right, Cancel beside it, anything else bottom left.
+   Outside the scroller, so it is always in reach and never covers anything. */
+.actions-slot:empty {
+  display: none;
+}
+
+.actions-slot {
+  flex: none;
+  background: var(--bg);
+  border-top: 1px solid var(--separator);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1);
+  max-width: calc(var(--w-wide) + var(--s-2) * 2);
+  padding: var(--s-1) var(--s-2);
+}
+
+.actions-form {
+  max-width: calc(var(--w-form) + var(--s-2) * 2);
+}
+
+/* Its text lines up with the page, not its padding. */
+.actions-extra .btn-bare:first-child {
+  margin-left: calc(var(--s-1) * -1);
+}
+
+.actions-extra {
+  display: flex;
+  gap: var(--s-1);
+  margin-right: auto;
+}
+
+.actions-status {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+
+.app[data-nested] .actions {
+  padding-bottom: calc(env(safe-area-inset-bottom) + var(--s-1));
+}
+
+.error-text {
+  color: var(--danger);
+}
+
+/* ---------- tabs ---------- */
+
+.tabs {
+  --i: 0;
+  order: 3;
+  flex: none;
+  position: relative;
+  display: flex;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--bg);
+  border-top: 1px solid var(--separator);
+}
+
+.actions-slot:not(:empty) + .tabs,
+.tabs:has(~ .actions-slot:not(:empty)) {
+  border-top-color: transparent;
+}
+
+.tab {
+  flex: 1;
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: var(--s-half) 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-size: 12px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.tab[aria-current="page"] {
+  color: var(--text);
+  font-weight: var(--fw-label);
+}
+
+.tab svg {
+  width: 24px;
+  height: 24px;
+}
+
+/* One mark for the whole bar, which slides to the new choice. */
+.tab-mark {
+  position: absolute;
+  top: -1px;
+  left: 0;
+  width: 25%;
+  height: 2px;
+  background: var(--accent);
+  transform: translateX(calc(var(--i) * 100%));
+  transition: transform var(--t-state) var(--ease);
+}
+
+.app[data-nested] .tabs {
+  display: none;
+}
+
+@media (min-width: 900px) {
+  .app,
+  .app[data-nested] {
+    padding-left: var(--rail-w);
+  }
+
+  .tabs,
+  .app[data-nested] .tabs {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: var(--rail-w);
+    display: flex;
+    flex-direction: column;
+    padding: var(--s-2) var(--s-1);
+    background: var(--surface);
+    border-top: 0;
+  }
+
+  .tab {
+    flex: none;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: var(--s-1);
+    height: 40px;
+    min-height: 0;
+    padding: 0 var(--s-2);
+    border-radius: var(--r-control);
+    font-size: var(--fs-body);
+  }
+
+  .tab svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .tab[aria-current="page"] {
+    background: var(--accent-tint);
+  }
+
+  .tab-mark {
+    top: var(--s-2);
+    left: var(--s-1);
+    width: 2px;
+    height: 40px;
+    transform: translateY(calc(var(--i) * 100%));
+  }
+}
+
+/* ---------- chips and segments ---------- */
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-height: var(--control);
+  padding: 0 var(--s-2);
+  border: 1px solid var(--outline);
+  border-radius: 999px;
+  background: none;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.chip[aria-pressed="true"] {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.segments {
+  --i: 0;
+  --n: 3;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--n), 1fr);
+  max-width: var(--w-form);
+  border-radius: var(--r-control);
+  background: var(--surface-2);
+}
+
+.segments button {
+  position: relative;
+  min-height: var(--control);
+  padding: 0 var(--s-1);
+  border: 0;
+  border-radius: var(--r-control);
+  background: none;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.segments button[aria-pressed="true"] {
+  font-weight: var(--fw-label);
+}
+
+.segments-mark {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(100% / var(--n));
+  background: var(--accent-tint);
+  border-radius: var(--r-control);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  transform: translateX(calc(var(--i) * 100%));
+  transition: transform var(--t-state) var(--ease);
+}
+
+.switch {
+  flex: none;
+  position: relative;
+  width: 44px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--outline);
+  border-radius: 999px;
+  background: var(--surface-2);
+  cursor: pointer;
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  inset: -9px 0;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--text-2);
+  transition: transform var(--t-state) var(--ease);
+}
+
+.switch[aria-checked="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.switch[aria-checked="true"]::after {
+  background: var(--accent-ink);
+  transform: translateX(18px);
+}
+
+/* ---------- fields ---------- */
+
+.field {
+  display: block;
+}
+
+.field + .field,
+.field-pair + .field,
+.field + .field-pair,
+.field-pair + .field-pair {
+  margin-top: var(--s-2);
+}
+
+.field-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-2);
+  align-items: start;
+}
+
+.field-pair .field + .field {
+  margin-top: 0;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: var(--s-half);
+  font-weight: var(--fw-label);
+}
+
+.field-label .optional {
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.field-box {
+  position: relative;
+  display: block;
+}
+
+.field input,
+.field textarea,
+textarea {
+  display: block;
+  width: 100%;
+  min-height: var(--control);
+  padding: var(--s-half) var(--s-1);
+  border: 1px solid var(--outline);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+/* Safari zooms the page into any field under 16px. */
+@media (pointer: coarse) {
+  .field input,
+  .field textarea,
+  textarea {
+    font-size: max(16px, var(--fs-body));
+  }
+}
+
+.field .btn {
+  width: 100%;
+  padding-inline: var(--s-1);
+  white-space: nowrap;
+}
+
+.field .num {
+  padding-right: 64px;
+}
+
+::placeholder {
+  color: var(--text-2);
+  opacity: 1;
+}
+
+.field-end {
+  position: absolute;
+  inset: 0 var(--s-1) 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--s-half);
+  color: var(--text-2);
+  pointer-events: none;
+}
+
+.field-end svg {
+  width: 16px;
+  height: 16px;
+  color: var(--positive);
+}
+
+.field-message {
+  display: block;
+  margin-top: var(--s-half);
+  font-size: var(--fs-sub);
+  color: var(--text-2);
+}
+
+.field[data-invalid] input {
+  border-color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
+  animation: shake var(--t-enter) var(--ease) 1;
+}
+
+.field[data-invalid] .field-message {
+  color: var(--danger);
+}
+
+@keyframes shake {
+  25% {
+    transform: translateX(-4px);
+  }
+  75% {
+    transform: translateX(4px);
+  }
+}
+
+textarea {
+  min-height: 128px;
+  resize: vertical;
+}
+
+textarea.mono {
+  font-family: var(--font-mono);
+}
+
+.rung {
+  padding: var(--s-2) 0;
+}
+
+.rung + .rung {
+  border-top: 1px solid var(--separator);
+}
+
+.rung-end {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-1);
+}
+
+.rate {
+  font-weight: var(--fw-label);
+}
+
+.rate-label {
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+/* ---------- status marks ---------- */
+
+/* The shape carries the meaning, the colour repeats it. */
+.mark {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: var(--s-half);
+  border-radius: 50%;
+  border: 2px solid var(--text-2);
+}
+
+.mark-done,
+.mark-good {
+  border-color: var(--positive);
+  background: var(--positive);
+}
+
+.mark-due,
+.mark-overdue {
+  border-radius: 1px;
+  border-color: var(--caution);
+  background: var(--caution);
+  transform: rotate(45deg) scale(0.85);
+}
+
+.mark-fair {
+  border-color: var(--caution);
+  background: linear-gradient(90deg, var(--caution) 50%, transparent 50%);
 }
 
 .checkin-due,
 .checkin-overdue {
   color: var(--caution);
-  font-weight: 590;
+  font-weight: var(--fw-label);
 }
 
 .checkin-done {
   color: var(--positive);
 }
 
-.dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  vertical-align: middle;
-  margin-right: 7px;
-}
-
-.dot-due,
-.dot-overdue {
-  background: var(--caution);
-}
-
-.dot-done {
-  background: var(--positive);
-}
-
-.dot-upcoming {
-  background: var(--separator);
-}
-
-.dot-good {
-  background: var(--positive);
-}
-
-.dot-fair {
-  background: var(--caution);
-}
-
-.dot-low {
-  background: var(--separator);
-}
-
-/* ---------- banner ---------- */
-
-/* The banner carries its own background, so its gutter has to be margin rather
-   than padding -- hence width rather than max-width alone, which would let the
-   auto margins collapse to zero on a phone and take the gutter with them. */
 .banner {
-  width: calc(100% - var(--gutter) * 2);
-  max-width: var(--content-max);
-  margin: 12px auto 0;
-  padding: 12px 14px;
-  border-radius: var(--r-md);
-  background: var(--surface);
-  border-left: 3px solid var(--caution);
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  font-size: 14px;
-  color: var(--text-2);
+  margin-bottom: var(--s-3);
+  padding: var(--s-half) 0 var(--s-half) var(--s-2);
+  border-left: 2px solid var(--caution);
+  max-width: var(--w-read);
 }
 
-.banner strong {
-  color: var(--text);
-  font-weight: 590;
-}
-
-.banner button {
-  flex: none;
-  min-width: 44px;
-  min-height: 30px;
-  background: none;
-  border: 0;
-  color: var(--interactive);
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
-}
-
-/* ---------- buttons ---------- */
-
-.btn {
+.banner p + p,
+.banner .link-line {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  padding: 0 18px;
-  border: 0;
-  border-radius: var(--r-md);
-  background: var(--interactive);
-  color: var(--interactive-ink);
-  font: inherit;
-  font-size: 16px;
-  font-weight: 590;
-  cursor: pointer;
-  width: 100%;
+  margin-top: var(--s-half);
 }
 
-.btn:active {
-  opacity: 0.75;
+.banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s-2);
 }
 
-.btn[disabled] {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.btn-quiet {
-  background: var(--surface);
-  color: var(--interactive);
-}
-
-/* A quiet button INSIDE a card is --surface on --surface: invisible, and it
-   reads as a stray line of bold text rather than a control. One step up puts
-   the edge back. */
-.btn-quiet.on-card {
+.meter {
+  height: 4px;
+  border-radius: 2px;
   background: var(--surface-2);
-}
-
-/* ---------- disclosure ---------- */
-
-details.disclosure {
-  background: var(--surface);
-  border-radius: var(--r-lg);
   overflow: hidden;
 }
 
-details.disclosure > summary {
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  padding: 11px 16px;
-  font-size: 16px;
-  color: var(--interactive);
-  cursor: pointer;
-  list-style: none;
+.meter span {
+  display: block;
+  height: 100%;
+  background: var(--metric-weight);
+  transition: width var(--t-state) var(--ease);
 }
 
-details.disclosure > summary::-webkit-details-marker {
+/* ---------- on request ---------- */
+
+.disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-height: var(--control);
+  list-style: none;
+  cursor: pointer;
+}
+
+.disclosure > summary::-webkit-details-marker,
+.info > summary::-webkit-details-marker {
   display: none;
 }
 
-details.disclosure > summary:active {
-  opacity: 0.5;
+.disclosure > summary svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  transition: transform var(--t-state) var(--ease);
 }
 
-textarea {
-  width: 100%;
-  min-height: 128px;
-  border: 0.5px solid var(--separator);
-  border-radius: var(--r-md);
-  background: var(--bg);
-  color: var(--text);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 14px;
-  padding: 11px 12px;
-  resize: vertical;
+.disclosure[open] > summary svg {
+  transform: rotate(90deg);
 }
 
-textarea:focus-visible,
-.btn:focus-visible,
-.nav-action:focus-visible,
-.tab:focus-visible {
-  outline: 2px solid var(--interactive);
-  outline-offset: 2px;
+.disclosure > summary strong {
+  flex: none;
 }
 
-/* ---------- tab bar ---------- */
+.disclosure > summary .row-sub {
+  min-width: 0;
+}
 
-.tabs {
-  position: fixed;
+.disclosure-body {
+  padding: var(--s-1) 0 var(--s-2) var(--s-3);
+}
+
+@supports selector(::details-content) {
+  :root {
+    interpolate-size: allow-keywords;
+  }
+
+  .disclosure::details-content {
+    height: 0;
+    overflow: clip;
+    transition:
+      height var(--t-enter) var(--ease),
+      content-visibility var(--t-enter) allow-discrete;
+  }
+
+  .disclosure[open]::details-content {
+    height: auto;
+  }
+}
+
+.info > summary {
+  list-style: none;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  margin: calc((24px - var(--control)) / 2) calc((20px - var(--control)) / 2);
+  border-radius: var(--r-control);
+}
+
+.info-dot {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid var(--text-2);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.info[open] .info-dot {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* It floats over what follows: an explanation is read and dismissed, and a page
+   that jumps down and back up costs the reader their place. */
+.info-body {
+  position: absolute;
+  top: calc(100% + var(--s-half));
   left: 0;
   right: 0;
-  bottom: 0;
-  z-index: 20;
-  display: flex;
-  padding-bottom: env(safe-area-inset-bottom);
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  border-top: 0.5px solid var(--separator);
+  z-index: 5;
+  max-width: var(--w-form);
+  margin-left: auto;
+  padding: var(--s-2);
+  border-radius: var(--r-popup);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  transform-origin: top right;
+  animation: grow var(--t-enter) var(--ease) 1;
 }
 
-.tab {
-  flex: 1;
-  min-height: var(--tab-h);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  background: none;
+.info-body p + p {
+  margin-top: var(--s-1);
+}
+
+@keyframes grow {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+/* ---------- dialog ---------- */
+
+.dialog {
+  width: min(var(--w-form), calc(100vw - var(--s-2) * 2));
+  max-height: calc(100% - var(--s-4));
+  padding: var(--s-3);
   border: 0;
-  padding: 6px 0 4px;
-  color: var(--text-2);
-  font: inherit;
-  font-size: 10px;
-  letter-spacing: 0.01em;
-  cursor: pointer;
+  border-radius: var(--r-popup);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
 }
 
-.tab[aria-current="page"] {
-  color: var(--interactive);
+.dialog::backdrop {
+  background: var(--scrim);
 }
 
-.tab:active {
-  opacity: 0.6;
+.dialog[open] {
+  animation: grow var(--t-enter) var(--ease) 1;
 }
 
-.tab svg {
-  width: 26px;
-  height: 26px;
+.dialog h2 {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-label);
+  overflow-wrap: anywhere;
 }
 
-/* ---------- chart ---------- */
+.dialog p {
+  margin-top: var(--s-1);
+}
 
-/* The box the chart measures itself against (lib/chartsize.ts). It must carry no
-   padding of its own -- its content width IS the viewBox the SVG is drawn in. */
+.dialog-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s-1);
+  margin-top: var(--s-3);
+}
+
+@media (max-width: 619px) {
+  .dialog {
+    width: 100%;
+    max-width: none;
+    margin: auto 0 0;
+    padding-bottom: calc(env(safe-area-inset-bottom) + var(--s-3));
+    border-radius: var(--r-popup) var(--r-popup) 0 0;
+  }
+
+  .dialog[open] {
+    animation-name: sheet;
+  }
+}
+
+@keyframes sheet {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+/* ---------- toast ---------- */
+
+.toast-slot {
+  position: relative;
+  z-index: 30;
+  flex: none;
+  height: 0;
+}
+
+.toast {
+  position: absolute;
+  left: var(--s-2);
+  bottom: var(--s-1);
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  max-width: min(var(--w-form), calc(100% - var(--s-2) * 2));
+  min-height: var(--control);
+  padding: var(--s-1) var(--s-2);
+  border-radius: var(--r-popup);
+  background: var(--surface);
+  box-shadow: var(--shadow), 0 0 0 1px var(--separator);
+  animation: rise var(--t-enter) var(--ease) 1;
+}
+
+.toast .link {
+  min-height: var(--control);
+  padding: 0 var(--s-1);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* ---------- charts ---------- */
+
+/* The box the chart measures itself against (lib/chartsize.ts). No padding: its
+   content width IS the viewBox the SVG is drawn in. */
 .chart-box {
   width: 100%;
 }
 
 .chart {
+  display: block;
   width: 100%;
   height: auto;
-  display: block;
+}
+
+.chart text {
+  font-size: 11px;
+  fill: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }
 
 .chart-legend {
   display: flex;
-  gap: 16px;
-  justify-content: center;
-  padding: 0 16px 14px;
-  font-size: 13px;
+  flex-wrap: wrap;
+  gap: var(--s-half) var(--s-2);
+  font-size: var(--fs-sub);
   color: var(--text-2);
 }
 
 .chart-legend span {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--s-half);
 }
 
 .swatch {
-  width: 14px;
-  height: 3px;
-  border-radius: 2px;
-  display: inline-block;
-}
-
-.swatch-trend {
-  background: var(--metric-weight);
-}
-
-/* Matches the chart's dashed goal line rather than approximating it with a
-   solid bar. */
-.swatch-goal {
+  width: 16px;
   height: 0;
-  border-top: 1px dashed var(--text-2);
-  border-radius: 0;
+  border-top: 2px solid var(--metric-weight);
 }
 
-.note {
-  padding: 0 20px;
-  margin: 10px 0 0;
-  font-size: 13px;
-  color: var(--text-2);
-  text-align: center;
+.swatch-goal {
+  border-top: 1.5px dashed var(--plan);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  * {
-    animation: none !important;
-    transition: none !important;
-  }
+.swatch-ahead,
+.swatch-behind {
+  height: 10px;
+  border-top: 0;
+  background: var(--fill-ahead);
+  border-bottom: 2px solid var(--positive);
 }
 
-/* ---------- trust ---------- */
-
-.trust-label {
-  margin: 8px 0 4px;
-  font-size: 13px;
-  font-weight: 590;
+.swatch-behind {
+  background: var(--fill-behind);
+  border-bottom: 0;
+  border-top: 2px solid var(--caution);
 }
 
-/* ---------- data table ---------- */
+/* ---------- data ---------- */
 
-.data-row {
-  display: grid;
-  grid-template-columns: 4.5rem 1fr 1fr;
-  gap: 8px;
-  align-items: stretch;
-  padding: 8px 12px;
+.data-table {
+  table-layout: fixed;
 }
 
-.data-row + .data-row {
-  border-top: 0.5px solid var(--separator);
+.data-table th:first-child {
+  width: 5.5rem;
 }
 
-.data-date {
-  align-self: center;
-  font-size: 13px;
+.data-table td {
+  height: auto;
+  padding-block: 2px;
+}
+
+.data-table tbody th {
   color: var(--text-2);
 }
 
-/* Each value is its own 44pt target: a bad food log does not make that
-   morning's weigh-in bad, so they switch off independently. */
+/* Each value is its own target: a bad food log does not make that morning's
+   weigh-in bad, so they switch off one by one. */
 .cell {
-  min-height: 44px;
+  width: 100%;
+  min-height: var(--control);
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 1px;
-  padding: 6px 10px;
-  border: 0.5px solid var(--separator);
-  border-radius: var(--r-md);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s-1);
+  padding: var(--s-half) var(--s-1);
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
   background: var(--surface-2);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 15px;
   text-align: left;
   cursor: pointer;
 }
 
-.cell:active {
-  opacity: 0.6;
-}
-
-.cell[disabled] {
-  opacity: 0.4;
+.cell-none {
+  background: none;
+  color: var(--text-2);
   cursor: default;
 }
 
 .cell-note {
-  font-size: 11px;
+  font-size: var(--fs-sub);
   color: var(--text-2);
-  line-height: 1.25;
 }
 
 .cell-suspect {
   border-color: var(--caution);
-  background: var(--fill-behind);
 }
 
 .cell-suspect .cell-note {
@@ -940,159 +1283,72 @@ textarea:focus-visible,
 
 /* Struck through rather than hidden: you can still see what the reading was,
    which is what makes switching it back on an informed choice. */
-.cell-excluded_manual .cell-value,
-.cell-excluded_auto .cell-value {
-  text-decoration: line-through;
+.cell-excluded_manual,
+.cell-excluded_auto {
+  background: none;
+  border: 1px dashed var(--outline);
   color: var(--text-2);
 }
 
-.cell-excluded_manual {
-  background: transparent;
-  border-style: dashed;
-}
-
-.cell-excluded_auto {
-  background: transparent;
-  opacity: 0.65;
+.cell-excluded_manual .cell-value,
+.cell-excluded_auto .cell-value {
+  text-decoration: line-through;
 }
 
 .cell-swatch {
   display: inline-block;
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-  margin-right: 8px;
-  vertical-align: -1px;
-  border: 0.5px solid var(--separator);
-}
-
-.cell-swatch.counted {
-  background: var(--surface-2);
-}
-
-.cell-swatch.suspect {
-  background: var(--fill-behind);
-  border-color: var(--caution);
-}
-
-.cell-swatch.excluded {
-  background: transparent;
-  border-style: dashed;
+  width: 14px;
+  height: 14px;
+  min-height: 0;
+  padding: 0;
+  margin-right: var(--s-1);
+  vertical-align: -2px;
 }
 
 .legend-list p {
-  margin: 0 0 10px;
-  font-size: 13px;
-  color: var(--text-2);
-  line-height: 1.4;
-}
-
-.legend-list p:last-child {
-  margin-bottom: 0;
-}
-
-/* An inline action inside running banner text. */
-.link {
-  border: 0;
-  background: none;
-  padding: 0;
-  font: inherit;
-  color: var(--interactive);
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-/* ---------- progress entries ---------- */
-
-/* A row that is itself the tap target. Reset to the surrounding list rather than
-   styled as a button: it has to read as a line in a grouped list, not a control
-   sitting inside one. */
-.row-tappable {
-  width: 100%;
-  background: none;
-  border: 0;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.row-tappable:active {
-  background: var(--surface-2);
-}
-
-.row-tappable + .row-tappable {
-  border-top: 0.5px solid var(--separator);
-}
-
-.photo-strip {
   display: flex;
-  gap: 10px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  -webkit-overflow-scrolling: touch;
-  padding-bottom: 4px;
-  margin-bottom: 12px;
+  align-items: baseline;
 }
 
-.photo-thumb {
+.legend-list .cell-swatch {
   flex: none;
-  width: 84px;
-  border: 0;
-  padding: 0;
-  background: none;
-  color: var(--text-2);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
 }
 
-.photo-thumb img {
-  display: block;
-  width: 84px;
-  height: 112px;
-  object-fit: cover;
-  border-radius: var(--r-md);
-  background: var(--surface-2);
+.legend-list p + p {
+  margin-top: var(--s-half);
 }
 
-.photo-thumb span {
-  display: block;
-  margin-top: 4px;
-}
-
-.photo-thumb:active {
-  opacity: 0.6;
-}
+/* ---------- photos ---------- */
 
 .photo-slots {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
+  gap: var(--s-1);
 }
 
-/* The slot itself is the 44pt target (§8.3) and then some -- a 3:4 well large
-   enough to see what was taken. */
 .photo-slot-target {
-  display: block;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: var(--s-half);
   width: 100%;
   aspect-ratio: 3 / 4;
   padding: 0;
-  border: 0.5px dashed var(--separator);
-  border-radius: var(--r-md);
+  border: 1px dashed var(--outline);
+  border-radius: var(--r-control);
   background: var(--surface);
-  color: var(--interactive);
+  color: var(--text-2);
   cursor: pointer;
   overflow: hidden;
 }
 
-.photo-slot-target:active {
-  opacity: 0.6;
+.photo-slot-target:disabled {
+  cursor: default;
 }
 
-.photo-slot-target[disabled] {
-  opacity: 0.5;
-  cursor: default;
+.photo-slot-target svg {
+  width: 24px;
+  height: 24px;
 }
 
 .photo-slot-target img {
@@ -1102,35 +1358,26 @@ textarea:focus-visible,
   object-fit: cover;
 }
 
-.photo-slot-empty {
-  font-size: 28px;
-  font-weight: 400;
-  line-height: 1;
-}
-
 .photo-slot-meta {
   display: flex;
-  align-items: baseline;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  margin-top: 5px;
-  font-size: 12px;
-  color: var(--text-2);
+  gap: 0 var(--s-1);
+  min-height: var(--control);
+  font-size: var(--fs-sub);
 }
 
 .photo-slot-meta .link {
-  font-size: 12px;
+  min-height: var(--control);
 }
 
-/* ---------- compare ---------- */
-
-/* Overlaid rather than side by side: two thumbnails of the same person months
-   apart just look like two pictures of the same person. Stacking them so the
-   same shoulder sits in the same place is what makes the difference legible. */
-
+/* Overlaid rather than side by side: stacking the two so the same shoulder sits
+   in the same place is what makes the difference legible. */
 .compare {
   position: relative;
   width: 100%;
+  max-width: var(--w-form);
   aspect-ratio: 3 / 4;
   background: var(--surface-2);
   overflow: hidden;
@@ -1151,22 +1398,17 @@ textarea:focus-visible,
   bottom: 0;
   width: 2px;
   margin-left: -1px;
-  background: var(--interactive);
+  background: var(--accent);
   pointer-events: none;
 }
 
-/* The native range is the control: it is draggable, keyboard-operable and
-   screen-reader-labelled for free. Its track is hidden and its thumb enlarged so
-   what shows is the divider handle. */
 .compare-range {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   margin: 0;
-  padding: 0;
   background: none;
-  border: 0;
   appearance: none;
   -webkit-appearance: none;
   cursor: ew-resize;
@@ -1174,294 +1416,104 @@ textarea:focus-visible,
 
 .compare-range::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 44px;
-  height: 44px;
+  width: var(--control);
+  height: var(--control);
   border-radius: 50%;
-  border: 2px solid var(--interactive);
+  border: 2px solid var(--accent);
   background: color-mix(in srgb, var(--surface) 70%, transparent);
 }
 
 .compare-range::-moz-range-thumb {
-  width: 44px;
-  height: 44px;
+  width: var(--control);
+  height: var(--control);
   border-radius: 50%;
-  border: 2px solid var(--interactive);
+  border: 2px solid var(--accent);
   background: color-mix(in srgb, var(--surface) 70%, transparent);
 }
 
 .compare-range:focus-visible {
-  outline: 2px solid var(--interactive);
   outline-offset: -2px;
 }
 
 .compare-labels {
   display: flex;
   justify-content: space-between;
-  padding: 10px 16px;
-  font-size: 13px;
+  max-width: var(--w-form);
+  padding: var(--s-1) 0;
   color: var(--text-2);
-  font-variant-numeric: tabular-nums;
 }
 
-.picker-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 12px;
-}
+/* ---------- first load ---------- */
 
-.picker-row .chip {
-  flex: 0 1 auto;
-  min-width: 5.5rem;
+/* The shape of the page that is coming, so nothing jumps when it arrives. */
+.skeleton {
+  border-radius: var(--r-control);
   background: var(--surface-2);
+  animation: breathe 1.4s ease-in-out infinite alternate;
 }
 
-/* ---------- destructive actions ---------- */
-
-.btn-danger {
-  background: var(--danger-soft);
-  color: var(--danger);
+@keyframes breathe {
+  to {
+    opacity: 0.45;
+  }
 }
 
-.confirm-title {
-  margin: 0 0 14px;
-  font-size: 17px;
-  font-weight: 590;
-  color: var(--text);
+.arrive {
+  animation: arrive var(--t-enter) var(--ease) 1;
 }
 
-.confirm-heading {
-  margin: 16px 0 6px;
-  font-size: 13px;
-  font-weight: 590;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-2);
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
 }
 
-.confirm-heading:first-of-type {
-  margin-top: 0;
-}
-
-.confirm-list {
-  margin: 0;
-  padding-left: 20px;
-  font-size: 14px;
-  line-height: 1.45;
-  color: var(--text-2);
-}
-
-.confirm-list li + li {
-  margin-top: 5px;
-}
-
-/* ==========================================================================
-   Wider screens
-   --------------------------------------------------------------------------
-   The phone layout above is the design, and none of it is replaced here. Three
-   things are adapted, on two deliberately separate axes:
-
-     - width  (min-width): the reading column stops growing; the tab bar becomes
-              a side rail, because a bar pinned to the bottom edge of a monitor
-              is a thumb-reach idiom with no thumb to reach it.
-     - input  (pointer: fine): 44px targets exist for a 10mm fingertip. A cursor
-              is one pixel, so rows tighten and -- the part that actually makes a
-              desktop feel alive -- everything gains a hover state.
-
-   Keeping those apart is the whole trick: a 1024px iPad gets the side rail and
-   keeps every touch target, and a 700px desktop window keeps the bottom bar but
-   still gets hover. Neither is a phone, and they are not the same non-phone.
-   ========================================================================== */
-
-/* ---------- pointer, not finger ---------- */
+/* ---------- hover ---------- */
 
 @media (hover: hover) and (pointer: fine) {
-  /* 17px is an arm's-length phone size; a monitor sits closer to twice that. */
-  body {
-    font-size: 16px;
-  }
-
-  .row,
-  .cell,
-  .chip,
-  .btn,
-  .nav-action,
-  details.disclosure > summary,
-  input[type="text"],
-  input[type="date"],
-  input[type="number"] {
-    min-height: 38px;
-  }
-
-  .row {
-    padding: 9px var(--gutter);
-  }
-
-  /* A button that fills a 680px column reads as a banner, not a button. */
-  .btn {
-    width: auto;
-  }
-
-  .btn-row {
-    max-width: 420px;
-  }
-
-  /* A 3:4 photo well is as tall as the column is wide -- fine at 358px, absurd
-     at 680. These cap the media rather than the column, so the cards around
-     them keep their full width. */
-  .photo-slots {
-    max-width: 460px;
-  }
-
-  .compare {
-    max-width: 420px;
-    margin-inline: auto;
-  }
-
-  .compare-range::-webkit-slider-thumb {
-    width: 30px;
-    height: 30px;
-  }
-
-  .compare-range::-moz-range-thumb {
-    width: 30px;
-    height: 30px;
-  }
-
-  /* Hover. A row that does not answer the cursor reads as disabled, and every
-     :active rule below it was previously the only feedback the app had. */
-  .row-tappable,
   .tab,
-  .cell,
   .chip,
-  .btn,
-  details.disclosure > summary {
-    transition: background-color 0.12s ease, color 0.12s ease;
+  .cell,
+  .icon-btn,
+  .row-tappable {
+    transition: background-color var(--t-press) var(--ease);
   }
 
-  /* These sit on nothing, so --surface-2 is a visible step up. */
-  .row-tappable:hover,
-  details.disclosure > summary:hover {
+  .btn:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent) 86%, var(--text));
+  }
+
+  .btn-quiet:hover:not(:disabled),
+  .btn-bare:hover:not(:disabled),
+  .icon-btn:hover,
+  .info > summary:hover,
+  .chip:hover:not([aria-pressed="true"]),
+  .tab:hover:not([aria-current="page"]),
+  .row-tappable:hover {
     background: var(--surface-2);
   }
 
-  /* These already sit ON --surface-2 (`.cell`, and `.chip` inside a
-     `.picker-row`), so hovering to it would be a no-op. */
-  .cell:hover:not([disabled]),
-  .chip:hover:not([aria-pressed="true"]) {
+  .cell:not(.cell-none):hover {
     background: var(--surface-hover);
-    color: var(--text);
   }
 
-  .tab:hover:not([aria-current="page"]) {
-    color: var(--text);
-  }
-
-  /* --interactive is near-white ink on dark and near-black on light, so neither
-     a brightness filter nor an opacity change reads as "hover" in both. Mixing
-     toward the page behind it does. */
-  .btn:hover:not([disabled]) {
-    background: color-mix(in srgb, var(--interactive) 86%, var(--bg));
-  }
-
-  .btn-quiet:hover:not([disabled]),
-  .btn-danger:hover:not([disabled]) {
-    background: var(--surface-2);
-  }
-
-  .btn-danger:hover:not([disabled]) {
-    color: var(--danger);
-  }
-
-  .nav-action:hover,
-  .link:hover,
-  .banner button:hover,
-  .photo-thumb:hover,
-  .photo-slot-target:hover:not([disabled]) {
-    opacity: 0.65;
+  .link:hover {
+    text-decoration-thickness: 2px;
   }
 }
 
-/* ---------- a window wider than the column, still with a bottom bar ---------- */
-
-/* Between the column cap and the side rail the bar would otherwise stretch its
-   four tabs across the whole window while the content sits centred in 680px. */
-@media (min-width: 620px) {
-  .tabs {
-    padding-inline: calc((100% - 560px) / 2);
-  }
-}
-
-/* ---------- side rail ---------- */
-
-@media (min-width: 900px) {
-  /* Offset for the rail -- but only on the screens that have one. Settings, the
-     loading state and the error state render no tab bar, and :has is how that is
-     known without a class flag in every branch of App.tsx. Where :has is not
-     supported the whole rule drops and those three keep an empty 232px gutter,
-     which is cosmetic rather than broken. */
-  .app {
-    padding-left: var(--rail-w);
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  *::details-content {
+    animation: none !important;
+    transition: none !important;
   }
 
-  .app:not(:has(> .tabs)) {
-    padding-left: 0;
-  }
-
-  /* Same fixed element, same JSX, rotated: left/bottom/top pinned with a width
-     turns the bar into a full-height column. */
-  .tabs {
-    top: 0;
-    right: auto;
-    width: var(--rail-w);
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: flex-start;
-    gap: 2px;
-    padding: 14px 12px;
-    background: var(--bg);
-    /* Nothing scrolls under a rail that content sits beside, so the blur is
-       pure cost here. */
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    border-top: 0;
-    border-right: 0.5px solid var(--separator);
-  }
-
-  .tab {
-    flex: none;
-    flex-direction: row;
-    justify-content: flex-start;
-    gap: 12px;
-    min-height: 40px;
-    padding: 0 12px;
-    border-radius: var(--r-md);
-    font-size: 15px;
-    letter-spacing: 0;
-  }
-
-  .tab svg {
-    width: 21px;
-    height: 21px;
-  }
-
-  .tab[aria-current="page"] {
-    background: var(--surface-2);
-  }
-
-  /* In the bottom bar a tab is a colour change, because a tinted block sitting
-     on the home indicator reads as a button. In the rail it is a row in a list,
-     and a row in a list answers the cursor with a background. */
-  @media (hover: hover) and (pointer: fine) {
-    .tab:hover:not([aria-current="page"]) {
-      background: var(--surface);
-    }
-  }
-
-  /* The bar is gone from the bottom edge, so the room reserved for it goes too.
-     Zero at the top as well: main is the scroll container, and 8px of padding
-     there just lets content show above the sticky nav's blur. */
-  main {
-    padding: 0 0 40px;
+  /* Still says "busy" while nothing moves. */
+  .btn[aria-busy="true"]::after {
+    width: 100%;
+    opacity: 0.5;
   }
 }
