@@ -159,6 +159,7 @@ export interface ProgressEntry {
   chest_cm: number | null;
   biceps_cm: number | null;
   notes: string | null;
+  updated_at: string;
   photos: Photo[];
 }
 

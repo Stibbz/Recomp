@@ -10,27 +10,13 @@
  * that still holds -- "this estimate is not worth acting on" is a statement
  * about the estimator. */
 
-const STOPS: [number, [number, number, number]][] = [
-  [0.0, [255, 69, 58]], // --danger: don't act on this
-  [0.35, [255, 159, 10]], // --caution: getting somewhere
-  [0.7, [214, 178, 58]],
-  [1.0, [52, 199, 89]], // --positive: this is a measurement now
-];
-
+/** Red to amber at 0.35, amber to green at 1, in the theme's own verdict colours. */
 export function trustColor(trust: number): string {
   const t = Math.max(0, Math.min(1, trust));
-  const last = STOPS[STOPS.length - 1];
-  if (t >= last[0]) return `rgb(${last[1].join(",")})`;
-
-  for (let i = 1; i < STOPS.length; i += 1) {
-    const [hi, hiRgb] = STOPS[i];
-    if (t > hi) continue;
-    const [lo, loRgb] = STOPS[i - 1];
-    const k = hi === lo ? 0 : (t - lo) / (hi - lo);
-    const mix = loRgb.map((v, n) => Math.round(v + (hiRgb[n] - v) * k));
-    return `rgb(${mix.join(",")})`;
+  if (t <= 0.35) {
+    return `color-mix(in oklab, var(--caution) ${Math.round((t / 0.35) * 100)}%, var(--danger))`;
   }
-  return `rgb(${last[1].join(",")})`;
+  return `color-mix(in oklab, var(--positive) ${Math.round(((t - 0.35) / 0.65) * 100)}%, var(--caution))`;
 }
 
 /** The words. Colour alone says nothing to a reader who cannot separate red
@@ -40,15 +26,15 @@ export function trustHint(trust: number, weighIns: number): string {
     return "Estimated from your bodyweight alone. Two weigh-ins start the real calculation.";
   }
   if (trust < 0.25) {
-    return "Not worth acting on yet — this is still mostly an estimate from your bodyweight. Keep weighing in and it becomes yours.";
+    return "This is still mostly an estimate from your bodyweight. Keep weighing in and it becomes yours.";
   }
   if (trust < 0.6) {
-    return "Getting there. Enough data to see the shape of it, not enough to set your intake by.";
+    return "There is enough data to see the shape of it, not enough to set your intake by.";
   }
   if (trust < 0.85) {
-    return "Reasonably reliable. Worth using as a guide, alongside what your weight is actually doing.";
+    return "Worth using as a guide, alongside what your weight is actually doing.";
   }
-  return "Reliable. Change intake slowly and give any change four weeks before judging it.";
+  return "Change intake slowly and give any change four weeks before judging it.";
 }
 
 export function trustLabel(trust: number): string {

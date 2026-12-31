@@ -1,22 +1,39 @@
-import { useRef, useState } from "react";
-import { api, ApiError } from "../api/client";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { api, ApiError, explain } from "../api/client";
 import type { Angle, Checkin, Photo, ProgressEntry } from "../api/types";
 import { periodText } from "../lib/checkin";
+import { isDay, showDay, today } from "../lib/dates";
+import { RESTORED, useDraft, writeDraft } from "../lib/draft";
+import { BICEPS, BODYFAT, GIRTH, WEIGHT, parseNum, problem, type Range } from "../lib/number";
 import { shrink } from "../lib/photo";
-import { Card, NavBar, Section } from "./ui";
+import { photoUrl } from "../lib/photo-url";
+import { useToast } from "./Toast";
+import {
+  Actions,
+  Button,
+  Disclosure,
+  Field,
+  Icon,
+  LinkButton,
+  NavBar,
+  NumberField,
+  Section,
+  focusFirstError,
+  plural,
+  useEscape,
+} from "./ui";
 
 /* A check-in: what the tape and the scale said, and up to one photo per angle.
- * Deliberately not a daily log — the daily rows are a machine feed the phone
+ * Deliberately not a daily log: the daily rows are a machine feed the phone
  * overwrites nightly, and these are typed by hand and never touched by ingest.
  *
- * Photos need an entry id to hang from, so a brand-new entry is created the
- * moment the first photo is chosen rather than making people save twice. The
- * server upserts on the date, so that create and the later save are the same
- * row.
+ * Photos need an entry id to hang from, so a new entry is created the moment the
+ * first photo is chosen rather than making people save twice. The server upserts
+ * on the date, so that create and the later save are the same row.
  *
- * Opened from a mandatory check-in, the date and the weight arrive already
- * filled: the app knows both, and asking someone to retype a number it holds is
- * how a two-minute job starts feeling like paperwork. */
+ * Opened from a mandatory check-in, the date and the weight arrive filled in: the
+ * app knows both, and asking someone to retype a number it holds is how a
+ * two-minute job starts feeling like paperwork. */
 
 const ANGLES: { id: Angle; label: string }[] = [
   { id: "front", label: "Front" },
@@ -24,386 +41,443 @@ const ANGLES: { id: Angle; label: string }[] = [
   { id: "back", label: "Back" },
 ];
 
-function iso(d: Date): string {
-  return d.toISOString().slice(0, 10);
+const NUMBERS = ["weight_kg", "waist_cm", "chest_cm", "biceps_cm", "bodyfat_pct"] as const;
+type NumberKey = (typeof NUMBERS)[number];
+
+const RANGE: Record<NumberKey, Range> = {
+  weight_kg: WEIGHT,
+  waist_cm: GIRTH,
+  chest_cm: GIRTH,
+  biceps_cm: BICEPS,
+  bodyfat_pct: BODYFAT,
+};
+
+type Values = Record<NumberKey, string> & { date: string; notes: string };
+
+interface Draft {
+  values: Values;
+  /** The row already made to hold a photo, when there is one. */
+  entryId: number | null;
+  /** The version being edited, so a change made elsewhere is noticed. */
+  version: string | null;
 }
 
-function showDate(day: string): string {
-  return new Date(day + "T00:00:00").toLocaleDateString(undefined, {
-    day: "numeric",
-    month: "long",
-  });
-}
+const str = (v: number | null | undefined) =>
+  v === null || v === undefined ? "" : String(v);
 
-function num(value: string): number | null {
-  const parsed = Number(value);
-  return value.trim() === "" || !Number.isFinite(parsed) ? null : parsed;
-}
-
-function str(value: number | null | undefined): string {
-  return value === null || value === undefined ? "" : String(value);
-}
-
-/** The trend carries more decimals than a scale does; a prefilled weight should
- *  look like something a person could have read off one. */
-function roundKg(value: number | null): number | null {
-  return value === null ? null : Math.round(value * 10) / 10;
+function start(entry: ProgressEntry | null, checkin: Checkin | null): Draft {
+  // A date in the future is refused: a check-in due on Friday and made on
+  // Wednesday is Wednesday's.
+  const planned = checkin !== null && checkin.date < today() ? checkin.date : today();
+  // The trend carries more decimals than a scale does.
+  const measured =
+    checkin === null || checkin.measured_weight_kg === null
+      ? null
+      : Math.round(checkin.measured_weight_kg * 10) / 10;
+  return {
+    values: {
+      date: entry?.date ?? planned,
+      weight_kg: str(entry ? entry.weight_kg : measured),
+      waist_cm: str(entry?.waist_cm),
+      chest_cm: str(entry?.chest_cm),
+      biceps_cm: str(entry?.biceps_cm),
+      bodyfat_pct: str(entry?.bodyfat_pct),
+      notes: entry?.notes ?? "",
+    },
+    entryId: entry?.id ?? null,
+    version: entry?.updated_at ?? null,
+  };
 }
 
 export function EntryForm({
   entry,
   checkin = null,
+  entries = [],
   showBodyfat,
-  onDone,
-  onCancel,
+  onLeave,
   onReload,
 }: {
   entry: ProgressEntry | null;
-  /** The mandatory check-in this is answering, when it is one. Supplies the
-   *  date and the measured weight, and says what the notes are about. */
+  /** The mandatory check-in this answers, when it is one. Supplies the date and
+   *  the measured weight, and says what the notes are about. */
   checkin?: Checkin | null;
+  /** Every check-in, to see that a day already has one. */
+  entries?: ProgressEntry[];
   showBodyfat: boolean;
-  onDone: () => void;
-  onCancel: () => void;
-  /** Photos save as they are chosen, so the list behind this screen is already
-   *  stale before the form is dismissed. */
-  onReload: () => void;
+  /** `reopen` is given when there is something to come back to. */
+  onLeave: (reopen?: boolean) => void;
+  onReload: () => Promise<unknown> | void;
 }) {
-  const [current, setCurrent] = useState<ProgressEntry | null>(entry);
-  const [date, setDate] = useState(
-    entry?.date ?? checkin?.date ?? iso(new Date()),
+  const key = `check-in:${entry?.id ?? "new"}${checkin ? `:${checkin.kind}-${checkin.week}` : ""}`;
+  const draft = useDraft<Draft>(key, start(entry, checkin));
+  const { values } = draft.value;
+  // The row a recovered draft was adding photos to may be gone by now.
+  useEffect(() => {
+    if (entry !== null) return;
+    draft.setValue((d) =>
+      d.entryId === null || entries.some((e) => e.id === d.entryId)
+        ? d
+        : { ...d, entryId: null, version: null },
+    );
+    // Once, on arrival: later the list and this form change together.
+  }, []);
+  const { toast, removeLater, settle, hidden } = useToast();
+  const [photos, setPhotos] = useState<Photo[]>(
+    () => entries.find((e) => e.id === draft.value.entryId)?.photos ?? entry?.photos ?? [],
   );
-  const [weight, setWeight] = useState(
-    str(entry?.weight_kg ?? roundKg(checkin?.measured_weight_kg ?? null)),
-  );
-  const [bodyfat, setBodyfat] = useState(str(entry?.bodyfat_pct ?? null));
-  const [waist, setWaist] = useState(str(entry?.waist_cm ?? null));
-  const [chest, setChest] = useState(str(entry?.chest_cm ?? null));
-  const [biceps, setBiceps] = useState(str(entry?.biceps_cm ?? null));
-  const [notes, setNotes] = useState(entry?.notes ?? "");
+  const [errors, setErrors] = useState<Partial<Record<keyof Values, string | null>>>({});
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState<Angle | null>(null);
-  const [nonce, setNonce] = useState<Partial<Record<Angle, number>>>({});
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const formId = useId();
 
-  const body = () => ({
-    date,
-    weight_kg: num(weight),
-    bodyfat_pct: showBodyfat ? num(bodyfat) : null,
-    waist_cm: num(waist),
-    chest_cm: num(chest),
-    biceps_cm: num(biceps),
-    notes: notes.trim() === "" ? null : notes.trim(),
-  });
+  const set = (field: keyof Values, value: string) => {
+    draft.setValue((d) => ({ ...d, values: { ...d.values, [field]: value } }));
+    if (errors[field]) setErrors((e) => ({ ...e, [field]: null }));
+  };
 
-  /** The row a photo can be attached to, creating it if this is a new entry. */
-  async function ensureEntry(): Promise<ProgressEntry> {
-    if (current !== null) return current;
-    const created = await api.post<ProgressEntry>("/api/progress", body());
-    setCurrent(created);
-    return created;
+  function check(field: keyof Values): string | null {
+    const value = values[field];
+    if (field === "notes") return null;
+    if (field !== "date") return problem(value, RANGE[field]);
+    if (!isDay(value)) return "Enter a date, such as today's";
+    if (value > today()) return "Enter a date up to today";
+    return value < "2000-01-01" ? "Enter a date after the year 2000" : null;
+  }
+
+  const onBlur = (field: keyof Values) => () =>
+    setErrors((e) => ({ ...e, [field]: check(field) }));
+
+  /** Only what this form changed. The rest may have been filled in on another
+   *  device, or is hidden here (body fat), and is not this form's to erase. */
+  function changes(): Record<string, unknown> {
+    const before = draft.start.values;
+    const fresh = entry === null;
+    const body: Record<string, unknown> = {};
+    if (fresh || values.date !== before.date) body.date = values.date;
+    for (const field of NUMBERS) {
+      if (fresh ? values[field].trim() !== "" : values[field] !== before[field]) {
+        body[field] = parseNum(values[field]);
+      }
+    }
+    if (fresh ? values.notes.trim() !== "" : values.notes !== before.notes) {
+      body.notes = values.notes.trim() || null;
+    }
+    return body;
   }
 
   async function upload(angle: Angle, file: File) {
-    setError(null);
+    setFailed(null);
+    const wrongDate = check("date");
+    if (wrongDate) {
+      setErrors((e) => ({ ...e, date: wrongDate }));
+      focusFirstError(form.current);
+      return;
+    }
     setUploading(angle);
     try {
-      const target = await ensureEntry();
-      const form = new FormData();
-      form.append("angle", angle);
+      await settle();
+      let id = draft.value.entryId;
+      if (id === null) {
+        const made = await api.post<ProgressEntry>("/api/progress", { date: values.date });
+        id = made.id;
+        setPhotos(made.photos);
+        draft.setValue((d) => ({ ...d, entryId: made.id, version: made.updated_at }));
+      }
+      const body = new FormData();
+      body.append("angle", angle);
       // A name is required by the multipart encoder; the server names the file
       // itself from the user, entry and angle.
-      form.append("file", await shrink(file), "photo.jpg");
-      const photo = await api.postForm<Photo>(
-        `/api/progress/${target.id}/photos`,
-        form,
-      );
-      setCurrent({
-        ...target,
-        photos: [...target.photos.filter((p) => p.angle !== angle), photo],
-      });
-      // Replacing an angle keeps the photo id, and the response is cacheable for
-      // a day — without a buster the slot would keep showing the old image.
-      setNonce((n) => ({ ...n, [angle]: Date.now() }));
-      onReload();
+      body.append("file", await shrink(file), "photo.jpg");
+      const photo = await api.postForm<Photo>(`/api/progress/${id}/photos`, body);
+      setPhotos((now) => [...now.filter((p) => p.angle !== angle), photo]);
+      void onReload();
     } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? "The server would not take that image."
-          : "Could not upload that photo.",
+      setFailed(
+        err instanceof ApiError && err.status === 422
+          ? `Could not add the ${angle} photo. Choose a JPEG, PNG or HEIC picture.`
+          : `Could not add the ${angle} photo. ${explain(err)}`,
       );
     } finally {
       setUploading(null);
     }
   }
 
-  async function removePhoto(photoId: number) {
-    setError(null);
-    setBusy(true);
-    try {
-      await api.delete(`/api/photos/${photoId}`);
-      setCurrent((c) =>
-        c === null ? c : { ...c, photos: c.photos.filter((p) => p.id !== photoId) },
-      );
-      onReload();
-    } finally {
-      setBusy(false);
-    }
+  function removePhoto(photo: Photo, label: string) {
+    removeLater(`${label} photo deleted`, {
+      id: `photo:${photo.id}`,
+      failed: "Could not delete the photo",
+      commit: async (keepalive) => {
+        await api.delete(`/api/photos/${photo.id}`, keepalive);
+        setPhotos((now) => now.filter((p) => p.id !== photo.id));
+      },
+      after: onReload,
+    });
   }
 
-  async function save() {
-    setError(null);
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (busy || uploading !== null) return;
+    setFailed(null);
+    const found = Object.fromEntries(
+      (Object.keys(values) as (keyof Values)[]).map((f) => [f, check(f)]),
+    );
+    setErrors(found);
+    if (Object.values(found).some(Boolean)) {
+      focusFirstError(form.current);
+      return;
+    }
     setBusy(true);
     try {
-      if (current === null) {
-        await api.post("/api/progress", body());
-      } else {
-        await api.patch(`/api/progress/${current.id}`, body());
+      await settle();
+      const { entryId, version } = draft.value;
+      if (entryId === null) await api.post("/api/progress", changes());
+      else {
+        await api.patch(`/api/progress/${entryId}`, {
+          ...changes(),
+          if_updated_at: version,
+        });
       }
-      onDone();
+      draft.clear();
+      await onReload();
+      toast("Check-in saved");
+      onLeave();
     } catch (err) {
-      setError(
-        err instanceof ApiError && err.status === 409
-          ? "There is already a check-in on that date."
-          : "Could not save that. Check the numbers and try again.",
-      );
-    } finally {
       setBusy(false);
+      if (err instanceof ApiError && err.status === 409) {
+        if (err.detail === "changed elsewhere") {
+          setFailed(
+            "Not saved: this check-in was changed somewhere else after you opened it. Reload the page to see that version; what you typed stays here.",
+          );
+          // The next attempt is made knowingly, on top of the other version.
+          draft.setValue((d) => ({ ...d, version: null }));
+          return;
+        }
+        setErrors({ date: "There is already a check-in on this day. Choose another date" });
+        focusFirstError(form.current);
+        return;
+      }
+      setFailed(`Could not save the check-in. ${explain(err)}`);
     }
   }
 
-  async function remove() {
-    if (current === null) return;
-    setBusy(true);
-    try {
-      await api.delete(`/api/progress/${current.id}`);
-      onDone();
-    } finally {
-      setBusy(false);
+  function leave() {
+    const kept = draft.dirty ? draft.value : null;
+    draft.clear();
+    if (kept !== null) {
+      const photosStay = entry === null && kept.entryId !== null;
+      toast(photosStay ? "Changes discarded, photos kept" : "Changes discarded", () => {
+        writeDraft(key, kept);
+        onLeave(true);
+      });
     }
+    onLeave();
   }
+
+  useEscape(leave);
+
+  function remove() {
+    const id = draft.value.entryId;
+    if (id === null) return;
+    draft.clear();
+    removeLater("Check-in deleted", {
+      id: `entry:${id}`,
+      failed: "Could not delete the check-in",
+      commit: (keepalive) => api.delete(`/api/progress/${id}`, keepalive),
+      after: onReload,
+    });
+    onLeave();
+  }
+
+  const already =
+    draft.value.entryId === null && entries.some((e) => e.date === values.date);
+  const shown = photos.filter((p) => !hidden.has(`photo:${p.id}`));
+
+  const number = (field: NumberKey, label: string) => (
+    <NumberField
+      label={label}
+      range={RANGE[field]}
+      value={values[field]}
+      error={errors[field]}
+      onChange={(v) => set(field, v)}
+      onBlur={onBlur(field)}
+    />
+  );
 
   return (
-    <>
+    <div className="page page-form">
       <NavBar
         title={
-          entry
-            ? "Edit check-in"
-            : checkin
-              ? `${checkin.label} check-in`
-              : "New check-in"
+          entry ? "Edit check-in" : checkin ? `${checkin.label} check-in` : "New check-in"
         }
-        action={
-          <button type="button" className="nav-action" onClick={onCancel}>
-            Cancel
-          </button>
-        }
+        onBack={() => onLeave()}
       />
 
-      {checkin !== null && entry === null ? (
+      <form id={formId} ref={form} onSubmit={save} noValidate>
         <Section>
-          <p className="note" style={{ textAlign: "left" }}>
-            Your plan asks for this one on {showDate(checkin.date)}. The weight
-            is already filled from your weigh-ins — the tape and the photos are
-            the part only you can do.
-          </p>
-        </Section>
-      ) : null}
-
-      <Section title="Measurements">
-        <Card>
-          <Field label="Date">
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-            />
-          </Field>
-          <Field label="Weight" unit="kg">
-            <input
-              type="number"
-              inputMode="decimal"
-              step="0.1"
-              value={weight}
-              onChange={(e) => setWeight(e.target.value)}
-            />
-          </Field>
-          <Field label="Waist" unit="cm">
-            <input
-              type="number"
-              inputMode="decimal"
-              step="0.5"
-              value={waist}
-              onChange={(e) => setWaist(e.target.value)}
-            />
-          </Field>
-          <Field label="Chest" unit="cm">
-            <input
-              type="number"
-              inputMode="decimal"
-              step="0.5"
-              value={chest}
-              onChange={(e) => setChest(e.target.value)}
-            />
-          </Field>
-          <Field label="Biceps" unit="cm">
-            <input
-              type="number"
-              inputMode="decimal"
-              step="0.5"
-              value={biceps}
-              onChange={(e) => setBiceps(e.target.value)}
-            />
-          </Field>
-        </Card>
-        <p className="note">
-          Every field is optional. A photo on its own is a perfectly good
-          check-in.
-        </p>
-      </Section>
-
-      {/* Collapsed rather than absent (§12.3): it is off by default in the eye
-          line, and it feeds none of the encouraging metrics either way. */}
-      {showBodyfat ? (
-        <Section>
-          <details className="disclosure">
-            <summary>Body fat</summary>
-            <Card>
-              <Field label="Body fat" unit="%">
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  step="0.1"
-                  value={bodyfat}
-                  onChange={(e) => setBodyfat(e.target.value)}
-                />
-              </Field>
-            </Card>
-            <p className="note">
-              Home scales and calipers are both wildly imprecise, so this is only
-              worth reading as a direction over months. Nothing else in the app
-              uses it.
-            </p>
-          </details>
-        </Section>
-      ) : null}
-
-      <Section title="Photos">
-        <div className="photo-slots">
-          {ANGLES.map(({ id, label }) => (
-            <PhotoSlot
-              key={id}
-              label={label}
-              photoId={current?.photos.find((p) => p.angle === id)?.id ?? null}
-              version={nonce[id]}
-              busy={uploading === id}
-              disabled={busy || uploading !== null}
-              onPick={(file) => void upload(id, file)}
-              onRemove={(photoId) => void removePhoto(photoId)}
-            />
-          ))}
-        </div>
-        <p className="note">
-          Resized on the phone before they leave it, and stripped of location
-          data on the way in.
-        </p>
-      </Section>
-
-      {/* Not "how the week went": a check-in reports on the stretch since the
-          last one, which at a checkpoint is a good deal longer than a week. */}
-      <Section title="Notes">
-        <input
-          type="text"
-          value={notes}
-          placeholder={
-            checkin !== null
-              ? `How ${periodText(checkin)} went — optional`
-              : "How the last stretch went — optional"
-          }
-          onChange={(e) => setNotes(e.target.value)}
-        />
-      </Section>
-
-      {error ? (
-        <Section>
-          <p className="note">{error}</p>
-        </Section>
-      ) : null}
-
-      <Section>
-        <button className="btn" type="button" onClick={save} disabled={busy}>
-          {busy ? "Saving…" : "Save check-in"}
-        </button>
-      </Section>
-
-      {current !== null ? (
-        <Section>
-          <button
-            className="btn btn-danger"
-            type="button"
-            onClick={remove}
-            disabled={busy}
-          >
-            Delete check-in
-          </button>
           <p className="note">
-            Removes this date's measurements and its photos. Your weigh-ins and
-            calorie logs are untouched.
+            {checkin !== null && entry === null
+              ? `Your plan asks for this one on ${showDay(checkin.date, true)}. The weight comes from your weigh-ins; the tape and the photos are up to you.`
+              : "Fill in what you measured. Every field is optional, and a photo on its own is a perfectly good check-in."}
+          </p>
+          {draft.restored ? <p className="note">{RESTORED}</p> : null}
+        </Section>
+
+        <Section title="Measurements">
+          <div className="field-pair">
+            <Field
+              label="Date"
+              error={errors.date}
+              hint={
+                already
+                  ? "This day has a check-in. What you fill in here is added to it."
+                  : undefined
+              }
+            >
+              {(props) => (
+                <input
+                  {...props}
+                  type="date"
+                  max={today()}
+                  value={values.date}
+                  onChange={(e) => set("date", e.target.value)}
+                  onBlur={onBlur("date")}
+                />
+              )}
+            </Field>
+            {number("weight_kg", "Weight")}
+          </div>
+          <div className="field-pair">
+            {number("waist_cm", "Waist")}
+            {number("chest_cm", "Chest")}
+          </div>
+          <div className="field-pair">
+            {number("biceps_cm", "Biceps")}
+          </div>
+          {showBodyfat ? (
+            <Disclosure
+              title="Body fat"
+              summary={
+                values.bodyfat_pct ? `${values.bodyfat_pct}%` : "not measured"
+              }
+              open={draft.start.values.bodyfat_pct !== ""}
+            >
+              {number("bodyfat_pct", "Body fat")}
+              <p className="note">
+                Home scales and calipers are both wildly imprecise, so read this
+                only as a direction over months. Nothing else in the app uses it.
+              </p>
+            </Disclosure>
+          ) : null}
+        </Section>
+
+        <Section title="Photos">
+          <div className="photo-slots">
+            {ANGLES.map(({ id, label }) => (
+              <PhotoSlot
+                key={id}
+                label={label}
+                photo={shown.find((p) => p.angle === id) ?? null}
+                busy={uploading === id}
+                disabled={busy || uploading !== null}
+                onPick={(file) => void upload(id, file)}
+                onRemove={(photo) => removePhoto(photo, label)}
+              />
+            ))}
+          </div>
+          <p className="note">
+            A photo is saved as soon as you choose it. It is made smaller on your
+            device, and its location is removed.
           </p>
         </Section>
-      ) : null}
-    </>
+
+        {/* Not "how the week went": a check-in reports on the stretch since the
+            last one, which at a checkpoint is a good deal longer than a week. */}
+        <Section title="Notes">
+          <Field
+            label={
+              checkin !== null && checkin.kind !== "start"
+                ? `How ${periodText(checkin)} went`
+                : "How it is going"
+            }
+          >
+            {(props) => (
+              <textarea
+                {...props}
+                rows={3}
+                maxLength={2000}
+                value={values.notes}
+                onChange={(e) => set("notes", e.target.value)}
+              />
+            )}
+          </Field>
+        </Section>
+      </form>
+
+      <Actions
+        form
+        status={failed}
+        extra={
+          draft.value.entryId !== null ? (
+            <Button kind="bare" onClick={remove} disabled={busy}>
+              {`Delete${shown.length > 0 ? ` with ${plural(shown.length, "photo")}` : ""}`}
+            </Button>
+          ) : null
+        }
+      >
+        <Button kind="quiet" onClick={leave} disabled={busy}>
+          Cancel
+        </Button>
+        <Button form={formId} busy={busy} disabled={uploading !== null}>
+          Save check-in
+        </Button>
+      </Actions>
+    </div>
   );
 }
 
 function PhotoSlot({
   label,
-  photoId,
-  version,
+  photo,
   busy,
   disabled,
   onPick,
   onRemove,
 }: {
   label: string;
-  photoId: number | null;
-  version?: number;
+  photo: Photo | null;
   busy: boolean;
   disabled: boolean;
   onPick: (file: File) => void;
-  onRemove: (photoId: number) => void;
+  onRemove: (photo: Photo) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const name = label.toLowerCase();
 
   return (
-    <div className="photo-slot">
+    <div>
       <button
         type="button"
-        className="photo-slot-target"
+        className={busy ? "photo-slot-target skeleton" : "photo-slot-target"}
         onClick={() => input.current?.click()}
         disabled={disabled}
-        aria-label={photoId === null ? `Add the ${label} photo` : `Replace the ${label} photo`}
+        aria-label={photo === null ? `Add the ${name} photo` : `Replace the ${name} photo`}
       >
-        {photoId === null ? (
-          <span className="photo-slot-empty">{busy ? "…" : "+"}</span>
+        {busy ? (
+          "Adding…"
+        ) : photo === null ? (
+          <Icon name="camera" />
         ) : (
-          <img
-            src={`/api/photos/${photoId}${version ? `?v=${version}` : ""}`}
-            alt={`${label} photo`}
-          />
+          <img src={photoUrl(photo)} alt={`${label} photo`} />
         )}
       </button>
       <div className="photo-slot-meta">
         <span>{label}</span>
-        {photoId !== null ? (
-          <button
-            type="button"
-            className="link"
-            onClick={() => onRemove(photoId)}
-            disabled={disabled}
-          >
-            Remove
-          </button>
+        {photo !== null && !disabled ? (
+          <LinkButton label={`Delete the ${name} photo`} onClick={() => onRemove(photo)}>
+            Delete
+          </LinkButton>
         ) : null}
       </div>
       <input
@@ -419,25 +493,5 @@ function PhotoSlot({
         }}
       />
     </div>
-  );
-}
-
-function Field({
-  label,
-  unit,
-  children,
-}: {
-  label: string;
-  unit?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <label className="row row-field">
-      <span className="row-label">{label}</span>
-      <span className="row-input">
-        {children}
-        {unit ? <span className="row-sub">{unit}</span> : null}
-      </span>
-    </label>
   );
 }

@@ -1,7 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
-import { api, SessionExpired } from "./api/client";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
+import { api, explain, SessionExpired } from "./api/client";
 import type {
-  Checkin,
   DailyLog,
   Goal,
   IngestStatus,
@@ -11,55 +18,102 @@ import type {
   Tdee,
   Trend,
 } from "./api/types";
-import { TestDataToggle } from "./components/TestDataToggle";
+import { Compare } from "./components/Compare";
+import { EntryForm } from "./components/EntryForm";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { GoalForm } from "./components/GoalForm";
+import { TestDataStrip } from "./components/TestData";
+import { ToastProvider, useToast } from "./components/Toast";
+import { ActionsSlot, Button, Empty, Icon, NavBar, plural } from "./components/ui";
+import { isOwed, planKey } from "./lib/checkin";
+import {
+  TABS,
+  goBack,
+  navigate,
+  recallScroll,
+  rememberScroll,
+  useRoute,
+  type Route,
+  type Tab,
+} from "./lib/route";
 import { DataScreen } from "./screens/Data";
 import { GoalScreen } from "./screens/Goal";
 import { ProgressScreen } from "./screens/Progress";
 import { SettingsScreen } from "./screens/Settings";
 import { TdeeScreen } from "./screens/Tdee";
 
-type Tab = "progress" | "tdee" | "goal" | "data";
+interface LoadError {
+  text: string;
+  tries: number;
+  /** Only a reload, which passes the sign-in page, can mend this. */
+  expired: boolean;
+}
 
 interface Data {
   me: Me;
   tdee: Tdee;
   days: DailyLog[];
-  status: IngestStatus | null;
+  status: IngestStatus;
   goals: Goal[];
   trend: Trend;
   summary: Summary;
   entries: ProgressEntry[];
 }
 
-export default function App() {
-  const [tab, setTab] = useState<Tab>("tdee");
-  const [settings, setSettings] = useState(false);
-  const [data, setData] = useState<Data | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  /* A check-in started from the Goal tab opens the form on Progress, where the
-   * form lives. Held here rather than in either screen: it is a hand-off
-   * between two tabs, and neither owns it. */
-  const [checkin, setCheckin] = useState<Checkin | null>(null);
+const TAB_LABEL: Record<Tab, string> = {
+  progress: "Progress",
+  tdee: "TDEE",
+  goal: "Goal",
+  data: "Data",
+};
 
+/** Seconds before each next try once loading has failed. */
+const RETRY = [5, 10, 20, 40, 60];
+
+async function fetchAll(): Promise<Data> {
+  const [me, tdee, days, status, goals, trend, summary, entries] = await Promise.all([
+    api.get<Me>("/api/me"),
+    api.get<Tdee>("/api/metrics/tdee"),
+    api.get<DailyLog[]>("/api/daily"),
+    api.get<IngestStatus>("/api/me/ingest-status"),
+    api.get<Goal[]>("/api/goals"),
+    api.get<Trend>("/api/metrics/trend"),
+    api.get<Summary>("/api/metrics/summary"),
+    api.get<ProgressEntry[]>("/api/progress"),
+  ]);
+  return { me, tdee, days, status, goals, trend, summary, entries };
+}
+
+export default function App() {
+  return <ToastProvider>{(toast) => <Shell toast={toast} />}</ToastProvider>;
+}
+
+function Shell({ toast }: { toast: ReactNode }) {
+  const [route, hash] = useRoute();
+  const [data, setData] = useState<Data | null>(null);
+  const [error, setError] = useState<LoadError | null>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const { hidden } = useToast();
+  const latest = useRef(0);
+
+  /** Never throws: a failed refresh leaves what is on screen where it was and
+   *  says so above it. */
   const load = useCallback(async () => {
+    latest.current += 1;
+    const mine = latest.current;
     try {
-      const [me, tdee, days, status, goals, trend, summary, entries] =
-        await Promise.all([
-          api.get<Me>("/api/me"),
-          api.get<Tdee>("/api/metrics/tdee"),
-          api.get<DailyLog[]>("/api/daily"),
-          api.get<IngestStatus>("/api/me/ingest-status"),
-          api.get<Goal[]>("/api/goals"),
-          api.get<Trend>("/api/metrics/trend"),
-          api.get<Summary>("/api/metrics/summary"),
-          api.get<ProgressEntry[]>("/api/progress"),
-        ]);
-      setData({ me, tdee, days, status, goals, trend, summary, entries });
+      const fresh = await fetchAll();
+      // Two reloads can overlap; the older answer must not win.
+      if (mine !== latest.current) return;
+      setData(fresh);
       setError(null);
     } catch (err) {
-      // SessionExpired has already triggered a reload to Authentik.
-      if (err instanceof SessionExpired) return;
-      setError(err instanceof Error ? err.message : "Something went wrong");
+      if (mine !== latest.current) return;
+      setError((e) => ({
+        text: err instanceof SessionExpired ? err.message : explain(err),
+        tries: (e?.tries ?? 0) + 1,
+        expired: err instanceof SessionExpired,
+      }));
     }
   }, []);
 
@@ -67,253 +121,329 @@ export default function App() {
     void load();
   }, [load]);
 
-  useEffect(() => {
-    const theme = data?.me.theme_pref;
-    const root = document.documentElement;
-    if (theme === "light" || theme === "dark") {
-      root.setAttribute("data-theme", theme);
-    } else {
-      root.removeAttribute("data-theme");
-    }
-  }, [data?.me.theme_pref]);
+  useTheme(data?.me.theme_pref);
 
-  if (error) {
-    return (
-      <div className="app">
-        <div className="empty" style={{ marginTop: 80 }}>
-          <strong>Could not load your data</strong>
-          {error}
-          <div style={{ marginTop: 16, padding: "0 40px" }}>
-            <button className="btn" type="button" onClick={() => void load()}>
-              Try again
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const main = useRef<HTMLElement>(null);
+  const ready = data !== null;
+  usePageChange(main, hash, ready);
 
-  if (!data) {
-    return (
-      <div className="app">
-        <div className="empty" style={{ marginTop: 80 }}>
-          Loading…
-        </div>
-      </div>
-    );
-  }
-
-  /* Its home is the Data tab, but once it is on it follows you: a dataset you
-   * cannot tell you are in, from the screen you happen to be looking at, is
-   * the whole failure mode. Being the way out as well as the sign is the point
-   * -- see components/TestDataToggle. It all goes when SANDBOX_ENABLED does. */
-  const testToggle =
-    data.me.sandbox_available && (data.me.sandbox_active || tab === "data") ? (
-      <TestDataToggle
-        active={data.me.sandbox_active}
-        onToggled={() => void load()}
-      />
-    ) : null;
-
-  /* The disclaimer, separate from the switch on purpose: the toggle says where
-   * you are and gets you out, this says what it means for what is on screen. */
-  const testStrip = data.me.sandbox_active ? (
-    <div className="test-strip" role="status">
-      Test data — your real data is not being shown or changed
-    </div>
-  ) : null;
-
-  if (settings) {
-    return (
-      <div className="app">
-        {testStrip}
-        <main>
-          <SettingsScreen
-            me={data.me}
-            leading={testToggle}
-            status={data.status}
-            onClose={() => setSettings(false)}
-            onReload={() => void load()}
-          />
-        </main>
-      </div>
-    );
-  }
-
-  const activeGoal = data.goals.find((g) => g.is_active) ?? null;
+  const nested = !(TABS as string[]).includes(route.page);
+  const tab: Tab =
+    route.page === "goal-form"
+      ? "goal"
+      : route.page === "checkin" || route.page === "compare"
+        ? "progress"
+        : route.page === "settings"
+          ? "tdee"
+          : route.page;
 
   return (
-    <div className="app">
-      {testStrip}
-      <main>
-        {tab === "progress" ? (
-          <ProgressScreen
-            leading={testToggle}
-            goal={activeGoal}
-            days={data.days}
-            summary={data.summary}
-            trend={data.trend}
-            entries={data.entries}
-            showBodyfat={data.me.show_bodyfat}
-            openCheckin={checkin}
-            onCheckinOpened={() => setCheckin(null)}
-            onReload={() => void load()}
-          />
+    <ActionsSlot.Provider value={slot}>
+      <div className="app" data-nested={nested ? "" : undefined}>
+        {data?.me.sandbox_active ? <TestDataStrip onChanged={load} /> : null}
+        {error !== null && data !== null ? (
+          <Retry error={error} onRetry={load} />
         ) : null}
-        {tab === "tdee" ? (
-          <TdeeScreen
-            leading={testToggle}
-            tdee={data.tdee}
-            status={data.status}
-            onReload={() => void load()}
-          />
-        ) : null}
-        {tab === "goal" ? (
-          <GoalScreen
-            leading={testToggle}
-            goal={activeGoal}
-            summary={data.summary}
-            trend={data.trend}
-            onSettings={() => setSettings(true)}
-            onCheckin={(c) => {
-              setCheckin(c);
-              setTab("progress");
-            }}
-            onReload={() => void load()}
-          />
-        ) : null}
-        {tab === "data" ? (
-          <DataScreen
-            leading={testToggle}
-            days={data.days}
-            goal={activeGoal}
-            opening={data.tdee.opening}
-            onReload={() => void load()}
-          />
-        ) : null}
-      </main>
+        <Tabs current={route.page === "settings" ? null : tab} />
+        <main ref={main} onScroll={(e) => rememberScroll(e.currentTarget.scrollTop)}>
+          {data !== null ? (
+            <ErrorBoundary key={hash}>
+              <div className="arrive">
+                <Page
+                  key={`${hash}:${data.me.sandbox_active}`}
+                  route={route}
+                  hash={hash}
+                  data={{
+                    ...data,
+                    entries: data.entries
+                      .filter((e) => !hidden.has(`entry:${e.id}`))
+                      .map((e) => ({
+                        ...e,
+                        photos: e.photos.filter((p) => !hidden.has(`photo:${p.id}`)),
+                      })),
+                  }}
+                  onPrefs={(prefs) =>
+                    setData((d) => (d === null ? d : { ...d, me: { ...d.me, ...prefs } }))
+                  }
+                  onReload={load}
+                />
+              </div>
+            </ErrorBoundary>
+          ) : error !== null ? (
+            <div className="page page-form">
+              <NavBar title="No data yet" />
+              <Empty title="Could not load your data">{error.text}</Empty>
+              <Retry error={error} onRetry={load} bare />
+            </div>
+          ) : (
+            <Skeleton title={nested ? " " : TAB_LABEL[tab]} />
+          )}
+        </main>
+        {toast}
+        <div className="actions-slot" ref={setSlot} />
+      </div>
+    </ActionsSlot.Provider>
+  );
+}
 
-      <nav className="tabs">
-        <TabButton
-          id="progress"
-          label="Progress"
-          current={tab}
-          onSelect={setTab}
-          icon={
-            <path
-              d="M4 17.5 9.5 12l3.5 3.5L20 8"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              fill="none"
-            />
-          }
+function Page({
+  route,
+  hash,
+  data,
+  onPrefs,
+  onReload,
+}: {
+  route: Route;
+  hash: string;
+  data: Data;
+  onPrefs: (prefs: Partial<Me>) => void;
+  onReload: () => Promise<void>;
+}) {
+  const goal = data.goals.find((g) => g.is_active) ?? null;
+  const settings = () => navigate("#/settings");
+  /** Leaves a form; `reopen` returns to it when Cancel is undone. */
+  const leave = (reopen?: boolean) => (reopen ? navigate(hash) : goBack());
+
+  switch (route.page) {
+    case "progress":
+      return (
+        <ProgressScreen
+          goal={goal}
+          days={data.days}
+          summary={data.summary}
+          trend={data.trend}
+          entries={data.entries}
+          showBodyfat={data.me.show_bodyfat}
+          onSettings={settings}
         />
-        <TabButton
-          id="tdee"
-          label="TDEE"
-          current={tab}
-          onSelect={setTab}
-          icon={
-            <>
-              <circle
-                cx="12"
-                cy="13"
-                r="7.2"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                fill="none"
-              />
-              <path
-                d="M12 13V9.2"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-              />
-            </>
-          }
+      );
+    case "tdee":
+      return (
+        <TdeeScreen
+          tdee={data.tdee}
+          status={data.status}
+          onSettings={settings}
+          onReload={onReload}
         />
-        <TabButton
-          id="goal"
-          label="Goal"
-          current={tab}
-          onSelect={setTab}
-          icon={
-            <>
-              <circle
-                cx="12"
-                cy="12"
-                r="7.6"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                fill="none"
-              />
-              <circle
-                cx="12"
-                cy="12"
-                r="2.6"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                fill="none"
-              />
-            </>
-          }
+      );
+    case "goal":
+      return (
+        <GoalScreen
+          goal={goal}
+          summary={data.summary}
+          trend={data.trend}
+          onSettings={settings}
+          onReload={onReload}
         />
-        <TabButton
-          id="data"
-          label="Data"
-          current={tab}
-          onSelect={setTab}
-          icon={
-            <>
-              <rect
-                x="4"
-                y="4.5"
-                width="16"
-                height="15"
-                rx="2"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                fill="none"
-              />
-              <path
-                d="M4 9.5h16M9.5 9.5V19.5"
-                stroke="currentColor"
-                strokeWidth="1.8"
-              />
-            </>
-          }
+      );
+    case "data":
+      return (
+        <DataScreen
+          days={data.days}
+          goal={goal}
+          opening={data.tdee.opening}
+          testData={data.me.sandbox_available ? data.me.sandbox_active : null}
+          onSettings={settings}
+          onReload={onReload}
         />
-      </nav>
+      );
+    case "settings":
+      return (
+        <SettingsScreen
+          me={data.me}
+          status={data.status}
+          onBack={goBack}
+          onPrefs={onPrefs}
+          onReload={onReload}
+        />
+      );
+    case "compare":
+      return <Compare entries={data.entries} onBack={goBack} />;
+    case "goal-form":
+      return (
+        <GoalForm
+          goal={goal}
+          suggestedStart={data.summary.trend_now}
+          onLeave={leave}
+          onReload={onReload}
+        />
+      );
+    case "checkin": {
+      const entry = data.entries.find((e) => e.id === route.id) ?? null;
+      if (route.id !== null && entry === null) {
+        return (
+          <div className="page page-form">
+            <NavBar title="Check-in" onBack={goBack} />
+            <Empty title="This check-in is gone">
+              It was deleted, here or on another device.
+            </Empty>
+          </div>
+        );
+      }
+      const planned = data.summary.checkins.find((c) => planKey(c) === route.plan) ?? null;
+      return (
+        <EntryForm
+          entry={entry}
+          checkin={planned !== null && isOwed(planned) ? planned : null}
+          entries={data.entries}
+          showBodyfat={data.me.show_bodyfat}
+          onLeave={leave}
+          onReload={onReload}
+        />
+      );
+    }
+  }
+}
+
+function Tabs({ current }: { current: Tab | null }) {
+  return (
+    <nav
+      className="tabs"
+      aria-label="Pages"
+      style={{ "--i": Math.max(0, TABS.indexOf(current ?? "tdee")) } as CSSProperties}
+    >
+      {current !== null ? <span className="tab-mark" aria-hidden="true" /> : null}
+      {TABS.map((id) => (
+        <a
+          key={id}
+          href={`#/${id}`}
+          className="tab"
+          aria-current={current === id ? "page" : undefined}
+          onClick={(e) => {
+            // Leave "open in a new tab" to the browser.
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+            e.preventDefault();
+            navigate(`#/${id}`);
+          }}
+        >
+          <Icon name={id} />
+          {TAB_LABEL[id]}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+/** Tries again by itself, sooner when the connection returns, and says when. */
+function Retry({
+  error,
+  onRetry,
+  bare = false,
+}: {
+  error: LoadError;
+  onRetry: () => Promise<void>;
+  bare?: boolean;
+}) {
+  const [left, setLeft] = useState(0);
+  const [busy, setBusy] = useState(false);
+
+  const retry = useCallback(async () => {
+    setBusy(true);
+    await onRetry();
+    setBusy(false);
+  }, [onRetry]);
+
+  useEffect(() => {
+    if (error.expired) return;
+    const wait = RETRY[Math.min(error.tries, RETRY.length) - 1];
+    const due = Date.now() + wait * 1000;
+    setLeft(wait);
+    const timer = window.setInterval(() => {
+      const seconds = Math.ceil((due - Date.now()) / 1000);
+      setLeft(Math.max(0, seconds));
+      if (seconds <= 0) {
+        window.clearInterval(timer);
+        void retry();
+      }
+    }, 1000);
+    const online = () => void retry();
+    window.addEventListener("online", online);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("online", online);
+    };
+  }, [error, retry]);
+
+  const when = error.expired ? "" : busy || left === 0 ? "Trying again…" : `Trying again in ${plural(left, "second")}.`;
+  const now = error.expired ? () => window.location.reload() : () => void retry();
+  const label = error.expired ? "Sign in again" : "Try again now";
+  if (bare) {
+    return (
+      <div className="pad">
+        <p className="note num">{when}</p>
+        <div className="pad">
+          <Button busy={busy} onClick={now}>
+            {label}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="strip">
+      <span>
+        <strong role="status">These numbers may be out of date.</strong> {error.text}{" "}
+        <span className="num">{when}</span>
+      </span>
+      <button type="button" className="link link-line" onClick={now}>
+        {label}
+      </button>
     </div>
   );
 }
 
-function TabButton({
-  id,
-  label,
-  icon,
-  current,
-  onSelect,
-}: {
-  id: Tab;
-  label: string;
-  icon: React.ReactNode;
-  current: Tab;
-  onSelect: (tab: Tab) => void;
-}) {
+function Skeleton({ title }: { title: string }) {
   return (
-    <button
-      type="button"
-      className="tab"
-      aria-current={current === id ? "page" : undefined}
-      onClick={() => onSelect(id)}
-    >
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        {icon}
-      </svg>
-      {label}
-    </button>
+    <div className="page" aria-busy="true">
+      <NavBar title={title} />
+      <p className="visually-hidden" role="status">
+        Loading
+      </p>
+      <div className="columns" aria-hidden="true">
+        <div>
+          <div className="skeleton" style={{ width: 180, height: 44 }} />
+          <div className="skeleton" style={{ height: 200, marginTop: 16 }} />
+          <div className="skeleton" style={{ height: 88, marginTop: 24 }} />
+        </div>
+      </div>
+    </div>
   );
+}
+
+/** The chosen colours, and the browser's own bar to match. */
+function useTheme(theme: Me["theme_pref"] | undefined) {
+  useEffect(() => {
+    if (theme === undefined) return;
+    const root = document.documentElement;
+    if (theme === "system") root.removeAttribute("data-theme");
+    else root.setAttribute("data-theme", theme);
+    const paint = () => {
+      const colour = getComputedStyle(root).getPropertyValue("--bg").trim();
+      document
+        .querySelectorAll('meta[name="theme-color"]')
+        .forEach((m) => m.setAttribute("content", colour));
+    };
+    paint();
+    const media = window.matchMedia("(prefers-color-scheme: light)");
+    media.addEventListener("change", paint);
+    return () => media.removeEventListener("change", paint);
+  }, [theme]);
+}
+
+/** On a new page: its name in the title bar, the scroll position it was left at,
+ *  and the focus on its heading, so a screen reader hears where it is. */
+function usePageChange(
+  main: React.RefObject<HTMLElement | null>,
+  hash: string,
+  ready: boolean,
+) {
+  const first = useRef(true);
+  useLayoutEffect(() => {
+    if (!ready || main.current === null) return;
+    const heading = main.current.querySelector("h1");
+    document.title = `${heading?.textContent ?? ""} - Weight`;
+    main.current.scrollTop = recallScroll();
+    if (!first.current) heading?.focus({ preventScroll: true });
+    first.current = false;
+  }, [main, hash, ready]);
 }

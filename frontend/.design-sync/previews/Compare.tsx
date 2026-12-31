@@ -23,6 +23,8 @@ type Entry = {
   bodyfat_pct: number | null;
   waist_cm: number | null;
   chest_cm: number | null;
+  biceps_cm: number | null;
+  updated_at: string;
   notes: string | null;
   photos: Photo[];
 };
@@ -40,17 +42,10 @@ const entry = (
   bodyfat_pct: null,
   waist_cm: null,
   chest_cm: null,
+  biceps_cm: null,
+  updated_at: `${date}T08:00:00`,
   notes: null,
   photos,
-});
-
-const photo = (id: number, angle: Photo["angle"], created_at: string): Photo => ({
-  id,
-  angle,
-  width: 1080,
-  height: 1440,
-  bytes: 214_000,
-  created_at,
 });
 
 /** The state anyone sees first: entries exist, none of them carry a photo. */
@@ -61,7 +56,7 @@ export const NoPhotos = () => (
       entry(2, "2025-08-04", 86.6, []),
       entry(3, "2025-09-01", 85.2, []),
     ]}
-    onClose={() => {}}
+    onBack={() => {}}
   />
 );
 

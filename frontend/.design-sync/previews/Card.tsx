@@ -37,7 +37,7 @@ export const WithMeter = () => (
     <Card>
       <Row label="Progress toward target" value="38%" />
       <div className="pad">
-        <Meter have={38} need={100} />
+        <Meter label="Progress" have={38} need={100} />
       </div>
     </Card>
   </Page>

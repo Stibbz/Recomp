@@ -1,6 +1,5 @@
-/* A quiet weight sparkline for the Progress summary. The full trend-versus-goal
- * chart is the signature element and arrives with the goal editor; this is the
- * supporting figure until then. */
+/* The weight trend on its own, for when there is no goal line to compare it
+ * with. TrendChart is the full version. */
 
 import { chartHeight, useChartWidth } from "../../lib/chartsize";
 
@@ -47,7 +46,7 @@ export function Sparkline({ values }: { values: (number | null)[] }) {
         className="chart"
         viewBox={`0 0 ${W} ${H}`}
         role="img"
-        aria-label="Recent weight readings"
+        aria-label={`Weight trend, ${present[0].toFixed(1)} to ${present[present.length - 1].toFixed(1)} kg`}
       >
         <path
           d={d.trim()}

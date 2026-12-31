@@ -1,4 +1,6 @@
 import { chartHeight, useChartWidth } from "../../lib/chartsize";
+import { useState, type KeyboardEvent, type PointerEvent } from "react";
+import { showDay, showSpan } from "../../lib/dates";
 import type { TrendPoint } from "../../api/types";
 
 /* The signature element (BUILD_SPEC §8.1): weight trend against the goal line,
@@ -26,7 +28,7 @@ const PAD = { top: 12, right: 10, bottom: 20, left: 40 };
 const LOOKAHEAD_MIN_DAYS = 14;
 const LOOKAHEAD_SHARE = 0.25;
 
-export function windowPoints(points: TrendPoint[]): TrendPoint[] {
+function windowPoints(points: TrendPoint[]): TrendPoint[] {
   const lastKnown = points.reduce(
     (acc, p, i) => (p.trend !== null || p.raw !== null ? i : acc),
     -1,
@@ -85,6 +87,8 @@ export function TrendChart({
   losing?: boolean;
 }) {
   const [box, W] = useChartWidth(W_MIN);
+  /** The day being pointed at; null shows the latest reading. */
+  const [picked, setPicked] = useState<number | null>(null);
   const H = chartHeight(W, H_MIN, H_MAX, H_RATIO);
 
   const points = windowPoints(all);
@@ -137,13 +141,60 @@ export function TrendChart({
     -1,
   );
 
+  const ends = showSpan(points[0].date, points[points.length - 1].date);
+
+  const at = Math.min(picked ?? Math.max(0, lastTrend), points.length - 1);
+  const kg = (v: number | null) => (v === null ? null : `${v.toFixed(1)} kg`);
+  const readout = [
+    ["trend", kg(points[at].trend)],
+    ["goal", kg(points[at].goal)],
+    ["scale", kg(points[at].raw)],
+  ]
+    .filter(([, v]) => v !== null)
+    .map(([name, v]) => `${name} ${v}`)
+    .join(", ");
+  const spoken = `${showDay(points[at].date)}: ${readout}`;
+
+  function point(e: PointerEvent<SVGSVGElement>) {
+    const r = e.currentTarget.getBoundingClientRect();
+    const share = (((e.clientX - r.left) / r.width) * W - PAD.left) / innerW;
+    const i = Math.round(share * (points.length - 1));
+    setPicked(Math.max(0, Math.min(points.length - 1, i)));
+  }
+
+  function key(e: KeyboardEvent) {
+    const to = {
+      ArrowLeft: at - 1,
+      ArrowRight: at + 1,
+      PageUp: at + 7,
+      PageDown: at - 7,
+      Home: 0,
+      End: points.length - 1,
+    }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    setPicked(Math.max(0, Math.min(points.length - 1, to)));
+  }
+
   return (
     <div className="chart-box" ref={box}>
+      <p className="note num">{spoken}</p>
       <svg
         className="chart"
         viewBox={`0 0 ${W} ${H}`}
-        role="img"
-        aria-label="Weight trend against the goal line"
+        style={{ touchAction: "pan-y" }}
+        role="slider"
+        tabIndex={0}
+        aria-label="Weight trend against the goal line, by day"
+        aria-valuemin={0}
+        aria-valuemax={points.length - 1}
+        aria-valuenow={at}
+        aria-valuetext={spoken}
+        onKeyDown={key}
+        onPointerDown={point}
+        onPointerMove={point}
+        onPointerLeave={() => setPicked(null)}
+        onBlur={() => setPicked(null)}
       >
         {ticks.map((t) => (
           <g key={t}>
@@ -153,15 +204,12 @@ export function TrendChart({
               y1={y(t)}
               y2={y(t)}
               stroke="var(--grid)"
-              strokeWidth="0.5"
+              strokeWidth="1"
             />
             <text
               x={PAD.left - 6}
               y={y(t) + 3.5}
               textAnchor="end"
-              fontSize="10"
-              fill="var(--text-2)"
-              style={{ fontVariantNumeric: "tabular-nums" }}
             >
               {t.toFixed(1)}
             </text>
@@ -172,8 +220,7 @@ export function TrendChart({
           <path
             key={`${run.from}-${run.to}`}
             d={area(run)}
-            fill={run.ahead ? "var(--positive)" : "var(--caution)"}
-            fillOpacity="0.08"
+            fill={run.ahead ? "var(--fill-ahead)" : "var(--fill-behind)"}
             stroke="none"
           />
         ))}
@@ -181,8 +228,8 @@ export function TrendChart({
         <path
           d={line((p) => p.goal)}
           fill="none"
-          stroke="var(--text-2)"
-          strokeWidth="1.1"
+          stroke="var(--plan)"
+          strokeWidth="1.5"
           strokeDasharray="3.5 3.5"
         />
         <path
@@ -202,19 +249,25 @@ export function TrendChart({
           />
         ) : null}
 
+        {picked !== null ? (
+          <line
+            x1={x(at)}
+            x2={x(at)}
+            y1={PAD.top}
+            y2={PAD.top + innerH}
+            stroke="var(--accent)"
+            strokeWidth="1.5"
+          />
+        ) : null}
+
         {[0, points.length - 1].map((i) => (
           <text
             key={i}
             x={x(i)}
             y={H - 6}
             textAnchor={i === 0 ? "start" : "end"}
-            fontSize="10"
-            fill="var(--text-2)"
           >
-            {new Date(points[i].date + "T00:00:00").toLocaleDateString(
-              undefined,
-              { day: "numeric", month: "short" },
-            )}
+            {ends[i === 0 ? 0 : 1]}
           </text>
         ))}
       </svg>

@@ -1,34 +1,29 @@
-import { useEffect, useState, type ReactNode } from "react";
-import type {
-  Checkin,
-  DailyLog,
-  Goal,
-  ProgressEntry,
-  Summary,
-  Trend,
-} from "../api/types";
+import { useState } from "react";
+import type { DailyLog, Goal, ProgressEntry, Summary, Trend } from "../api/types";
 import { Sparkline } from "../components/charts/Sparkline";
 import { TrendChart } from "../components/charts/TrendChart";
-import { Compare } from "../components/Compare";
-import { EntryForm } from "../components/EntryForm";
-import { nextAction, periodText, whenText } from "../lib/checkin";
 import {
+  Actions,
   Banner,
+  Button,
   Card,
+  Disclosure,
   Empty,
   Meter,
   NavBar,
   Row,
   Section,
   fmt,
+  plural,
 } from "../components/ui";
+import { nextAction, periodText, planKey, whenText } from "../lib/checkin";
+import { navigate } from "../lib/route";
 
 /* Every number on this screen comes from the server (§3.6). The trend, the goal
  * line and the metrics derived from them are one set of rules, and a second
  * implementation here would eventually disagree with the first. */
 
-/** Recent days is a glance, not a ledger — a week fits on a phone screen, and
- *  the rest is one tap away for anyone who wants it. */
+/** Recent days is a glance, not a ledger: a week, and the rest one tap away. */
 const RECENT_DAYS = 7;
 
 export function ProgressScreen({
@@ -38,328 +33,262 @@ export function ProgressScreen({
   trend,
   entries,
   showBodyfat,
-  leading,
-  openCheckin = null,
-  onCheckinOpened,
-  onReload,
+  onSettings,
 }: {
   goal: Goal | null;
   days: DailyLog[];
-  summary: Summary | null;
-  trend: Trend | null;
+  summary: Summary;
+  trend: Trend;
   entries: ProgressEntry[];
   showBodyfat: boolean;
-  leading?: ReactNode;
-  /** A check-in started from the Goal tab: open its form straight away. */
-  openCheckin?: Checkin | null;
-  onCheckinOpened?: () => void;
-  onReload: () => void;
+  onSettings: () => void;
 }) {
-  const [editing, setEditing] = useState<ProgressEntry | null | "new">(null);
-  const [comparing, setComparing] = useState(false);
   const [allDays, setAllDays] = useState(false);
-  const [prefill, setPrefill] = useState<Checkin | null>(null);
 
-  /* The hand-off is consumed once, on arrival, so backing out of the form lands
-   * on Progress rather than bouncing straight back into it. An effect rather
-   * than a render-time branch: clearing it writes to the parent, and that is a
-   * side effect however tidy it looks inline. */
-  useEffect(() => {
-    if (openCheckin === null) return;
-    setPrefill(openCheckin);
-    setEditing("new");
-    onCheckinOpened?.();
-  }, [openCheckin, onCheckinOpened]);
-
-  if (editing !== null) {
-    return (
-      <EntryForm
-        entry={editing === "new" ? null : editing}
-        checkin={editing === "new" ? prefill : null}
-        showBodyfat={showBodyfat}
-        onCancel={() => {
-          setEditing(null);
-          setPrefill(null);
-        }}
-        onReload={onReload}
-        onDone={() => {
-          setEditing(null);
-          setPrefill(null);
-          onReload();
-        }}
-      />
-    );
-  }
-
-  if (comparing) {
-    return <Compare entries={entries} onClose={() => setComparing(false)} />;
-  }
-
-  const points = trend?.points ?? [];
+  const { points } = trend;
   const hasGoalLine = points.some((p) => p.goal !== null);
   const losing = goal ? goal.target_weight_kg < goal.start_weight_kg : true;
   const withWeight = days.filter((d) => d.weight_kg !== null).length;
-  const trendNow = summary?.trend_now ?? null;
-  const withPhotos = entries.filter((e) => e.photos.length > 0);
+  const trendNow = summary.trend_now;
+  const canCompare = (["front", "side", "back"] as const).some(
+    (a) => entries.filter((e) => e.photos.some((p) => p.angle === a)).length >= 2,
+  );
 
   const rows = [...days].reverse();
   const shown = allDays ? rows : rows.slice(0, RECENT_DAYS);
+  const owed = nextAction(summary.checkins);
 
-  const owed = nextAction(summary?.checkins ?? []);
-
-  /** The two most recent check-ins: what the body reads now, and what it read
-   *  last time. Everything else is history the compare view is for. */
+  /** What the body reads now, and what it read last time. */
   const recentEntries = [...entries]
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 2);
 
-  function startCheckin(c: Checkin | null) {
-    setPrefill(c);
-    setEditing("new");
-  }
-
   return (
-    <>
-      <NavBar title="Progress" leading={leading} />
+    <div className="page">
+      <NavBar title="Progress" onSettings={onSettings} />
 
-      {owed !== null ? (
-        <Banner urgent>
-          <strong>
-            {owed.label} check-in {whenText(owed)}.
-          </strong>{" "}
-          Weigh in, measure, and take the three photos — this one is about{" "}
-          {periodText(owed)}, and {fmt.date(owed.date)} only comes round once.{" "}
-          <button
-            type="button"
-            className="link"
-            onClick={() => startCheckin(owed)}
-          >
-            Do it now
-          </button>
-        </Banner>
-      ) : null}
-
-      <Section>
-        <Card>
-          {trendNow === null ? (
-            <Empty title="Building your trend">
-              {withWeight === 0
-                ? "No weigh-ins yet."
-                : `${withWeight} ${withWeight === 1 ? "reading" : "readings"} so far.`}{" "}
-              The trend needs three inside a seven-day window before it means
-              anything — daily scale weight on its own is mostly water.
-            </Empty>
-          ) : (
-            <>
-              <div className="headline">
-                <div className="value num">
-                  {trendNow.toFixed(1)}
-                  <span className="unit">kg trend</span>
-                </div>
-                <div className="caption">
-                  {summary?.direction_text}
-                  {summary?.personal_best ? " · a new low" : ""}
-                </div>
-              </div>
-              {hasGoalLine ? (
-                <>
-                  <TrendChart points={points} losing={losing} />
-                  <div className="chart-legend">
-                    <span>
-                      <i className="swatch swatch-trend" /> trend
-                    </span>
-                    <span>
-                      <i className="swatch swatch-goal" /> goal line
-                    </span>
-                  </div>
-                </>
-              ) : (
-                <Sparkline values={points.map((p) => p.trend)} />
-              )}
-            </>
-          )}
-        </Card>
-      </Section>
-
-      <Section title="Recent days">
-        <Card>
-          {rows.length === 0 ? (
-            <Empty title="Nothing yet">
-              Your phone pushes the last seven days on every run.
-            </Empty>
-          ) : (
-            shown.map((d) => (
-              <Row
-                key={d.date}
-                label={fmt.date(d.date)}
-                sub={d.weight_source ?? undefined}
-                value={
-                  <>
-                    {fmt.kg(d.weight_kg)}
-                    <span className="row-sub">
-                      {d.calories === null
-                        ? "no food logged"
-                        : `${fmt.kcal(d.calories)} kcal`}
-                    </span>
-                  </>
-                }
-              />
-            ))
-          )}
-        </Card>
-        {rows.length > RECENT_DAYS ? (
-          <div className="btn-row">
-            <button
-              className="btn btn-quiet"
-              type="button"
-              onClick={() => setAllDays((v) => !v)}
-            >
-              {allDays
-                ? `Show ${RECENT_DAYS} days`
-                : `Show all ${rows.length} days`}
-            </button>
-          </div>
-        ) : null}
-      </Section>
-
-      {summary && goal ? (
-        <Section title="Against the plan">
-          <Card>
-            <Row
-              label="Pace"
-              sub={summary.pace_text}
-              value={
-                summary.pace_delta_kg === null
-                  ? "—"
-                  : `${summary.pace_delta_kg > 0 ? "+" : ""}${summary.pace_delta_kg.toFixed(1)} kg`
-              }
-            />
-            {summary.progress_pct !== null ? (
-              <div className="row">
-                <div className="row-label">
-                  Progress toward target
-                  <span className="row-sub">
-                    {fmt.kg(goal.start_weight_kg)} → {fmt.kg(goal.target_weight_kg)}
-                  </span>
-                </div>
-                <div className="row-value num">
-                  {Math.round(summary.progress_pct)}%
-                </div>
-              </div>
-            ) : null}
-            {summary.progress_pct !== null ? (
-              <div className="pad">
-                <Meter have={summary.progress_pct} need={100} />
-              </div>
-            ) : null}
-          </Card>
-        </Section>
-      ) : null}
-
-      <Section title="Consistency">
-        <Card>
-          <Row
-            label="Logging streak"
-            sub="Consecutive days with calories logged"
-            value={`${summary?.logging_streak ?? 0} ${
-              summary?.logging_streak === 1 ? "day" : "days"
-            }`}
-          />
-          {summary?.consistency != null ? (
-            <Row
-              label="Days logged since starting"
-              value={`${Math.round(summary.consistency * 100)}%`}
-            />
+      <div className="columns">
+        <div>
+          {owed !== null ? (
+            <Banner urgent>
+              <strong>
+                {owed.label} check-in {whenText(owed)}.
+              </strong>{" "}
+              Weigh in, measure and take the three photos. It is about{" "}
+              {periodText(owed)}.
+            </Banner>
           ) : null}
-          <Row label="Days with a weigh-in" value={withWeight} />
-          <Row label="Days recorded" value={days.length} />
-        </Card>
-      </Section>
 
-      {/* The last two check-ins, side by side in time. Photos are counted, never
-          shown: a body on a screen you did not ask to look at is the fastest way
-          to make someone stop opening an app. The compare view is where they
-          live, and it takes a deliberate tap to get there. */}
-      <Section title="Check-ins">
-        <Card>
-          {recentEntries.length === 0 ? (
-            <Empty title="No check-ins yet">
-              A check-in is a date, whatever you measured, and up to three
-              photos. Your plan asks for one at the start, at every checkpoint
-              and at the target — those are the ones that show progress.
-            </Empty>
+          <Section>
+            {trendNow === null ? (
+              <Empty title="Building your trend">
+                {withWeight === 0
+                  ? "No weigh-ins yet."
+                  : `${plural(withWeight, "reading")} so far.`}{" "}
+                The trend needs three within seven days before it means anything:
+                daily scale weight on its own is mostly water.
+              </Empty>
+            ) : (
+              <>
+                <div className="headline">
+                  <div className="value num">
+                    {trendNow.toFixed(1)}
+                    <span className="unit">kg trend</span>
+                  </div>
+                  <div className="caption">
+                    {summary.direction_text}
+                    {summary.personal_best
+                      ? losing
+                        ? ", and a new low"
+                        : ", and a new high"
+                      : ""}
+                  </div>
+                </div>
+                {hasGoalLine ? (
+                  <>
+                    <TrendChart points={points} losing={losing} />
+                    <div className="chart-legend">
+                      <span>
+                        <i className="swatch" /> trend
+                      </span>
+                      <span>
+                        <i className="swatch swatch-goal" /> goal
+                      </span>
+                      <span>
+                        <i className="swatch swatch-ahead" /> ahead of plan
+                      </span>
+                      <span>
+                        <i className="swatch swatch-behind" /> behind plan
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <Sparkline values={points.map((p) => p.trend)} />
+                )}
+              </>
+            )}
+          </Section>
+
+          {goal ? (
+            <Section title="Against the plan">
+              <Card>
+                <Row
+                  label="Pace"
+                  sub={summary.pace_text}
+                  value={
+                    summary.pace_delta_kg === null
+                      ? "—"
+                      : `${fmt.signed(summary.pace_delta_kg)} kg`
+                  }
+                />
+                {summary.progress_pct !== null ? (
+                  <>
+                    <Row
+                      label="Progress toward target"
+                      sub={`${fmt.kg(goal.start_weight_kg)} to ${fmt.kg(goal.target_weight_kg)}`}
+                      value={`${Math.round(summary.progress_pct)}%`}
+                    />
+                    <Meter
+                      label="Progress toward target"
+                      have={summary.progress_pct}
+                      need={100}
+                    />
+                  </>
+                ) : null}
+              </Card>
+            </Section>
           ) : (
-            recentEntries.map((e, i) => (
-              <button
-                key={e.id}
-                type="button"
-                className="row row-tappable"
-                onClick={() => setEditing(e)}
-              >
-                <span className="row-label">
-                  {i === 0 ? "Latest" : "Previous"}
-                  <span className="row-sub">
-                    {fmt.date(e.date)}
-                    {" · "}
-                    {e.photos.length === 0
-                      ? "no photos"
-                      : `${e.photos.length} ${e.photos.length === 1 ? "photo" : "photos"}`}
-                  </span>
-                  <span className="row-sub num">
-                    <Measures entry={e} showBodyfat={showBodyfat} />
-                  </span>
-                </span>
-                <span className="row-value num">{fmt.kg(e.weight_kg)}</span>
-              </button>
-            ))
+            <Section title="Against the plan">
+              <Empty title="No goal yet">
+                Set one and this page shows how your weight compares with your own
+                plan.
+              </Empty>
+              <a className="link link-line" href="#/goal">
+                Go to Goal
+              </a>
+            </Section>
           )}
+        </div>
 
-          {/* Anchored to the bottom of the panel it belongs to: adding a
-              check-in is the thing you do after reading the last two. */}
-          <div className="pad">
-            <button
-              className="btn btn-quiet on-card"
-              type="button"
-              onClick={() => startCheckin(null)}
-            >
-              Add optional check-in
-            </button>
-          </div>
-        </Card>
+        <div>
+          {/* Photos are counted, never shown: a body on a screen you did not ask
+              to look at is the fastest way to make someone stop opening an app. */}
+          <Section title="Check-ins">
+            {recentEntries.length === 0 ? (
+              <Empty title="No check-ins yet">
+                A check-in is a date, whatever you measured, and up to three
+                photos. Your plan asks for one at the start, at every checkpoint
+                and at the target.
+              </Empty>
+            ) : (
+              recentEntries.map((e, i) => (
+                <button
+                  key={e.id}
+                  type="button"
+                  className="row row-tappable"
+                  onClick={() => navigate(`#/check-in/${e.id}`)}
+                >
+                  <span className="row-label">
+                    {i === 0 ? "Latest" : "Previous"}, {fmt.date(e.date)}
+                    <span className="row-sub num">
+                      <Measures entry={e} showBodyfat={showBodyfat} />
+                    </span>
+                  </span>
+                  <span className="row-value num">{fmt.kg(e.weight_kg)}</span>
+                </button>
+              ))
+            )}
+          </Section>
 
-        {withPhotos.length >= 2 ? (
-          <div className="btn-row">
-            <button
-              className="btn btn-quiet"
-              type="button"
-              onClick={() => setComparing(true)}
+          <Section title="Recent days">
+            {rows.length === 0 ? (
+              <Empty title="Nothing logged yet">
+                Weigh-ins and calories show up here once they arrive. To fill in
+                days yourself, use "Add past data" on the Data page.
+              </Empty>
+            ) : (
+              <table className="table num">
+                <thead>
+                  <tr>
+                    <th scope="col">Day</th>
+                    <th scope="col" className="right">
+                      Weight
+                    </th>
+                    <th scope="col" className="right">
+                      Eaten
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((d) => (
+                    <tr key={d.date}>
+                      <th scope="row">{fmt.date(d.date)}</th>
+                      <td className="right">{fmt.kg(d.weight_kg)}</td>
+                      <td className="right">
+                        {d.calories === null ? "—" : `${fmt.kcal(d.calories)} kcal`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {rows.length > RECENT_DAYS ? (
+              <button
+                type="button"
+                className="link link-line"
+                onClick={() => setAllDays((v) => !v)}
+              >
+                {allDays ? `Show the last ${RECENT_DAYS} days` : `Show all ${rows.length} days`}
+              </button>
+            ) : null}
+          </Section>
+
+          <Section>
+            <Disclosure
+              title="Consistency"
+              summary={`${plural(summary.logging_streak, "day")} in a row`}
             >
+              <Row
+                label="Logging streak"
+                sub="Days in a row with calories logged"
+                value={plural(summary.logging_streak, "day")}
+              />
+              {summary.consistency !== null ? (
+                <Row
+                  label="Days logged since starting"
+                  value={`${Math.round(summary.consistency * 100)}%`}
+                />
+              ) : null}
+              <Row label="Days with a weigh-in" value={withWeight} />
+              <Row label="Days recorded" value={days.length} />
+            </Disclosure>
+          </Section>
+        </div>
+      </div>
+
+      <Actions
+        extra={
+          canCompare ? (
+            <Button kind="bare" onClick={() => navigate("#/progress/compare")}>
               Compare photos
-            </button>
-          </div>
-        ) : null}
-        <p className="note">
-          Photos stay out of sight until you open the comparison.
-        </p>
-      </Section>
-
-      {goal === null ? (
-        <Section>
-          <Card>
-            <Empty title="No goal set">
-              Set one on the Goal tab and this screen gains a target line to
-              measure against.
-            </Empty>
-          </Card>
-        </Section>
-      ) : null}
-    </>
+            </Button>
+          ) : null
+        }
+      >
+        {owed !== null ? (
+          <Button onClick={() => navigate(`#/check-in?plan=${planKey(owed)}`)}>
+            {`Do ${owed.label.toLowerCase()} check-in`}
+          </Button>
+        ) : (
+          <Button onClick={() => navigate("#/check-in")}>Add check-in</Button>
+        )}
+      </Actions>
+    </div>
   );
 }
 
-/** The tape and the calipers, under the date. Weight is not here — it is the
- *  row's value. A field never filled simply does not appear: a check-in is
- *  allowed to be partial, and a row of dashes reads like a failure. */
+/** The tape and the calipers, under the date. A field never filled simply does
+ *  not appear: a check-in may be partial, and a row of dashes reads as failure. */
 function Measures({
   entry,
   showBodyfat,
@@ -370,10 +299,9 @@ function Measures({
   const parts: string[] = [];
   if (entry.waist_cm !== null) parts.push(`waist ${entry.waist_cm.toFixed(1)}`);
   if (entry.chest_cm !== null) parts.push(`chest ${entry.chest_cm.toFixed(1)}`);
-  if (entry.biceps_cm !== null)
-    parts.push(`biceps ${entry.biceps_cm.toFixed(1)}`);
+  if (entry.biceps_cm !== null) parts.push(`biceps ${entry.biceps_cm.toFixed(1)}`);
   if (showBodyfat && entry.bodyfat_pct !== null)
     parts.push(`${entry.bodyfat_pct.toFixed(1)}% fat`);
-
-  return <>{parts.length === 0 ? "nothing measured" : parts.join(" · ")}</>;
+  parts.push(entry.photos.length === 0 ? "no photos" : plural(entry.photos.length, "photo"));
+  return <>{parts.join(", ")}</>;
 }

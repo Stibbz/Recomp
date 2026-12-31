@@ -214,6 +214,11 @@ async def read_trend(
         start = min(start, goal.start_date)
         end = max(end, goal.target_date)
 
+    # Three readings stay inside a seven-day window for up to four days after the
+    # last one. Those days have not happened, so they have no trend to compare
+    # with the plan.
+    last_day = max([*logged_days, today])
+
     anchors = _anchors(goal) if goal is not None else []
     week_origin = goal.start_date if goal is not None else start
 
@@ -221,7 +226,7 @@ async def read_trend(
         TrendPointOut(
             date=p.date,
             raw=p.raw,
-            trend=p.trend,
+            trend=p.trend if p.date <= last_day else None,
             goal=(
                 goal_weight_at(anchors, (p.date - week_origin).days / 7)
                 if anchors

@@ -1,4 +1,6 @@
 import { chartHeight, useChartWidth } from "../../lib/chartsize";
+import { isOwed, whenText } from "../../lib/checkin";
+import { showDay, showSpan } from "../../lib/dates";
 import type { Checkin, TrendPoint } from "../../api/types";
 
 /* The plan's own shape: one line from the start weight through every checkpoint
@@ -17,7 +19,7 @@ const W_MIN = 320;
 const H_MIN = 150;
 const H_MAX = 230;
 const H_RATIO = 0.36;
-const PAD = { top: 14, right: 12, bottom: 22, left: 40 };
+const PAD = { top: 14, right: 12, bottom: 22, left: 48 };
 
 export function PlanChart({
   points,
@@ -65,13 +67,15 @@ export function PlanChart({
 
   const ticks = [yMin + pad, (yMin + yMax) / 2, yMax - pad];
 
+  const ends = showSpan(planned[0].date, planned[planned.length - 1].date);
+
   return (
     <div className="chart-box" ref={box}>
       <svg
         className="chart"
         viewBox={`0 0 ${W} ${H}`}
         role="img"
-        aria-label="The shape of the plan, from start through checkpoints to target"
+        aria-label={`The plan runs from ${values[0].toFixed(1)} kg to ${values[values.length - 1].toFixed(1)} kg, ${ends[0]} to ${ends[1]}`}
       >
         {ticks.map((t) => (
           <g key={t}>
@@ -81,15 +85,12 @@ export function PlanChart({
               y1={y(t)}
               y2={y(t)}
               stroke="var(--grid)"
-              strokeWidth="0.5"
+              strokeWidth="1"
             />
             <text
               x={PAD.left - 6}
               y={y(t) + 3.5}
               textAnchor="end"
-              fontSize="10"
-              fill="var(--text-2)"
-              style={{ fontVariantNumeric: "tabular-nums" }}
             >
               {t.toFixed(1)}
             </text>
@@ -99,24 +100,33 @@ export function PlanChart({
         <path
           d={path}
           fill="none"
-          stroke="var(--text-2)"
+          stroke="var(--plan)"
           strokeWidth="1.6"
           strokeDasharray="3.5 3.5"
           strokeLinejoin="round"
         />
 
+        {/* Filled when made, hollow when not: colour is the second signal. */}
         {dots.map(({ checkin, i }) => (
           <circle
             key={`${checkin.kind}-${checkin.week}`}
             cx={x(i)}
             cy={y(planned[i].goal as number)}
-            r={checkin.kind === "checkpoint" ? 3.2 : 4.2}
-            fill={
+            r={checkin.kind === "checkpoint" ? 4 : 5}
+            fill={checkin.status === "done" ? "var(--positive)" : "var(--bg)"}
+            stroke={
               checkin.status === "done"
                 ? "var(--positive)"
-                : "var(--metric-weight)"
+                : isOwed(checkin)
+                  ? "var(--caution)"
+                  : "var(--plan)"
             }
-          />
+            strokeWidth="2"
+          >
+            <title>
+              {`${checkin.label}, ${showDay(checkin.date)}: ${whenText(checkin)}`}
+            </title>
+          </circle>
         ))}
 
         {[0, planned.length - 1].map((i) => (
@@ -125,13 +135,8 @@ export function PlanChart({
             x={x(i)}
             y={H - 6}
             textAnchor={i === 0 ? "start" : "end"}
-            fontSize="10"
-            fill="var(--text-2)"
           >
-            {new Date(planned[i].date + "T00:00:00").toLocaleDateString(
-              undefined,
-              { day: "numeric", month: "short" },
-            )}
+            {ends[i === 0 ? 0 : 1]}
           </text>
         ))}
       </svg>

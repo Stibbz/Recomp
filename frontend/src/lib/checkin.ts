@@ -1,4 +1,4 @@
-import type { Checkin, CheckinStatus } from "../api/types";
+import type { Checkin } from "../api/types";
 
 /* One vocabulary for check-in urgency, shared by the Progress banner and the
  * Goal ladder. Two screens describing the same overdue week in two different
@@ -19,11 +19,7 @@ export function whenText(c: Checkin): string {
 export function periodText(c: Checkin): string {
   if (c.kind === "start") return "where you're starting from";
   if (c.period_weeks <= 0) return "this stretch";
-  return `the last ${c.period_weeks} weeks`;
-}
-
-export function statusClass(status: CheckinStatus): string {
-  return `checkin-${status}`;
+  return c.period_weeks === 1 ? "the last week" : `the last ${c.period_weeks} weeks`;
 }
 
 export function isOwed(c: Checkin): boolean {
@@ -39,3 +35,6 @@ export function nextAction(checkins: Checkin[]): Checkin | null {
   const due = checkins.filter((c) => c.status === "due");
   return due.length > 0 ? due[0] : null;
 }
+
+/** Names one anchor of the plan in an address. */
+export const planKey = (c: Checkin) => `${c.kind}-${c.week}`;

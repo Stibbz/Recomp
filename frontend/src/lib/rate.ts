@@ -32,39 +32,20 @@ export function project(
   return from * (1 + (losing ? -rate : rate)) ** weeks;
 }
 
-/* Stops in |percent per week| -> RGB. The values duplicate --positive and
- * --caution from tokens.css because interpolation needs numbers, not CSS
- * variables; if those tokens move, move these with them.
+/** Grey for no change, green through the durable 0.3-0.5% band, amber above it.
+ *  Mixed from the theme's own verdict colours, so it can be read as text in both.
  *
- * There is no red at the top end, per §8.1 — an ambitious plan is not an error,
- * and this app renders nothing about a person's body in the colour of one. It
- * deepens to amber and stops. */
-const STOPS: [number, [number, number, number]][] = [
-  [0.0, [142, 142, 147]], // grey: no change
-  [0.15, [108, 178, 130]],
-  [0.3, [52, 199, 89]], // --positive, and the plateau starts here
-  [0.5, [52, 199, 89]], // ...and ends here: 0.3-0.5 is the target band
-  [0.75, [214, 178, 58]],
-  [1.0, [255, 159, 10]], // --caution
-  [1.4, [232, 115, 10]], // beyond ambitious, still not an error
-];
-
+ *  No red at the top end, per §8.1: an ambitious plan is not an error, and this
+ *  app renders nothing about a person's body in the colour of one. */
 export function rateColor(rate: number | null): string {
   if (rate === null) return "var(--text-2)";
   const pct = Math.abs(rate) * 100;
-
-  const last = STOPS[STOPS.length - 1];
-  if (pct >= last[0]) return `rgb(${last[1].join(",")})`;
-
-  for (let i = 1; i < STOPS.length; i += 1) {
-    const [hi, hiRgb] = STOPS[i];
-    if (pct > hi) continue;
-    const [lo, loRgb] = STOPS[i - 1];
-    const t = hi === lo ? 0 : (pct - lo) / (hi - lo);
-    const mix = loRgb.map((v, n) => Math.round(v + (hiRgb[n] - v) * t));
-    return `rgb(${mix.join(",")})`;
+  if (pct <= 0.5) {
+    const green = Math.round(Math.min(1, pct / 0.3) * 100);
+    return `color-mix(in oklab, var(--positive) ${green}%, var(--text-2))`;
   }
-  return "var(--text-2)";
+  const amber = Math.round(Math.min(1, (pct - 0.5) / 0.5) * 100);
+  return `color-mix(in oklab, var(--caution) ${amber}%, var(--positive))`;
 }
 
 /** The words that carry the meaning. Colour alone would fail anyone who cannot
@@ -83,5 +64,5 @@ export function rateLabel(rate: number | null): string {
 
 export function formatRate(rate: number | null): string {
   if (rate === null) return "—";
-  return `${rate > 0 ? "+" : ""}${(rate * 100).toFixed(2)}%/wk`;
+  return `${rate > 0 ? "+" : ""}${(rate * 100).toFixed(2)}% a week`;
 }

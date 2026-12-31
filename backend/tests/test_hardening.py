@@ -575,3 +575,20 @@ def test_sleep_with_offsets_on_some_segments_still_adds_up(client):
     )
     assert response.status_code == 200
     assert response.json()["metrics_written"] == 1
+
+
+def test_the_trend_stops_today(client):
+    """Yesterday's readings fill part of next week's window: the line ran on into
+    days that had not happened, and was compared with the plan there."""
+    new_goal(client)
+    for n in range(4):
+        client.post(
+            "/api/daily",
+            json={"date": days_ago(n), "weight_kg": 90},
+            headers=as_user(),
+        )
+    points = client.get("/api/metrics/trend", headers=as_user()).json()["points"]
+    by_day = {p["date"]: p for p in points}
+    assert by_day[days_ago(0)]["trend"] == 90
+    assert by_day[days_ago(-1)]["trend"] is None
+    assert by_day[days_ago(-1)]["goal"] is not None

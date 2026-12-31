@@ -586,6 +586,10 @@ Authentik must be on the same parent domain as the app — `<authentik-host>.dra
 
 ---
 
+**[CORRECTION] A redirect means signed out; an error is an error.** Testing the content type alone also caught every plain-text 500, and the reload it triggered hit the same 500 again, for ever. Requests now use `redirect: "manual"`: an opaque redirect (or a 200 that is not JSON) reloads the page, at most once a minute, and anything else is reported on the page with a retry.
+
+**[CORRECTION] The app sets its own security headers.** `security.py` adds the content security policy, `nosniff`, framing and referrer rules and the cache rules, and refuses writes that a browser says come from another site (forward-auth sends the session cookie with those too). `/api/ingest` is exempt: it answers to its token. `/docs` and `/openapi.json` exist only in development.
+
 ## 5. Ingest
 
 ### 5.1 Dates are local, always
@@ -797,6 +801,8 @@ Type: `-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif`. Sc
 
 **Signature element:** the trend-versus-goal-line chart. It is the one place to spend effort — the actual trend as a solid 2px accent line, the goal line as a 1px dashed `--text-2`, the gap between them filled at 8% opacity in `--positive` when ahead and `--caution` when behind. That filled gap is the whole product in one glance. Everything else stays a quiet grouped-list interface.
 
+**[CORRECTION] The look follows the owner's design guide; the tokens above are superseded by `styles/tokens.css`.** iOS conventions gave way to one set of rules shared by all of the owner's apps: one neutral family with one accent (petrol, for controls only), space instead of cards and hairlines, a fixed row of buttons at the bottom right, body text at 16px on touch and 13px with a mouse, and light and dark that both reach 4.5:1. The trend is drawn in ink rather than in the accent, because the accent now means "this responds". The fill between trend and plan stays, at 16%. Destructive buttons are no longer red: they ask first or can be undone, which protects better than a colour. `DESIGN.md` lists every departure from the guide with its reason.
+
 ### 8.2 Structure
 
 Bottom tab bar, three tabs: **Progress** / **TDEE** / **Goal**. Settings via a gear in the Goal screen's nav bar, not a fourth tab.
@@ -820,6 +826,8 @@ The rules behind any mark now sit behind a small circular ⓘ (`InfoButton`, a `
 
 Charts are hand-written SVG components with a `viewBox` and no fixed pixel width. Three are needed: `TrendChart` (dual line + fill), `TdeeChart` (raw thin + rolling bold), `Sparkline`. Roughly 150 lines each; a chart library is 100KB+ gzipped to draw four polylines and would fight the type and colour system on every axis label.
 
+**[CORRECTION] Every page has an address, and a check-in is a page.** The tab, Settings, both forms and the photo comparison live in the part of the address after `#`, so Back, refresh and opening in a new tab work. Before, Back left the app. The main button on Progress is the check-in: the owed one by name, otherwise "Add check-in". It is not the "Add weight" button `BACKLOG.md` rules out.
+
 ### 8.3 iOS requirements
 
 Non-negotiable, per handover §6:
@@ -841,6 +849,8 @@ Minimal: precache the app shell (HTML, JS, CSS, icons) with a cache-first strate
 Do not attempt offline writes in v1. An offline queue that replays into an idempotent upsert is a real feature with real conflict semantics, and it is not worth it for a tool used on home wifi.
 
 ---
+
+**[CORRECTION] The shell is the page and the files it names, replaced together.** Caching `/` alone meant that an offline launch loaded a page whose script and stylesheet were missing: a blank screen, the very thing this section exists to prevent. `/api/*` is still never cached.
 
 ## 9. Docker
 
