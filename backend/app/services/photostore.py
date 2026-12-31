@@ -9,6 +9,8 @@ the server re-decodes every upload rather than trusting what arrived.
 
 from __future__ import annotations
 
+import os
+import tempfile
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -25,6 +27,14 @@ QUALITY = 82
 #: Rejected before Pillow sees it. The client sends ~250KB after its resize, so
 #: anything past this is an original -- still fine, but it bounds the decode.
 MAX_UPLOAD_BYTES = 24 * 1024 * 1024
+
+#: A small file can claim to be enormous, and Pillow allocates what it claims.
+#: Well above any phone camera (a 48MP original is ~48 million pixels).
+MAX_PIXELS = 80_000_000
+
+#: Only what a camera or a browser produces. Pillow can open dozens of formats,
+#: one of which (EPS) hands the file to another program.
+FORMATS = ("JPEG", "PNG", "WEBP", "HEIF", "AVIF", "GIF", "BMP", "TIFF")
 
 ANGLES = ("front", "side", "back")
 
@@ -56,9 +66,15 @@ def process(raw: bytes) -> ProcessedImage:
         raise ImageRejected("that image is too large")
 
     try:
-        img = Image.open(BytesIO(raw))
+        img = Image.open(BytesIO(raw), formats=FORMATS)
+        if img.width * img.height > MAX_PIXELS:
+            raise ImageRejected("that image has too many pixels")
         img.load()
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
+    except ImageRejected:
+        raise
+    except Image.DecompressionBombError as exc:
+        raise ImageRejected("that image has too many pixels") from exc
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError) as exc:
         raise ImageRejected("that file is not an image we can read") from exc
 
     img = ImageOps.exif_transpose(img)
@@ -86,7 +102,17 @@ def relative_path(user_id: int, entry_id: int, angle: str) -> str:
 def write(root: Path, rel_path: str, data: bytes) -> None:
     dest = root / rel_path
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(data)
+    # Written beside the old photo and swapped in, so a full disk or a restart
+    # halfway leaves the old one rather than half of the new one.
+    handle, name = tempfile.mkstemp(dir=dest.parent, suffix=".tmp")
+    try:
+        with os.fdopen(handle, "wb") as out:
+            out.write(data)
+        os.chmod(name, 0o644)
+        os.replace(name, dest)
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
 
 
 def unlink(root: Path, rel_path: str) -> None:

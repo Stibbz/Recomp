@@ -39,10 +39,9 @@ async def _active_goal(db: AsyncSession, user: User) -> Goal | None:
     )
 
 
-@router.get("", response_model=MeOut)
-async def read_me(
-    user: User = Depends(current_user), db: AsyncSession = Depends(get_session)
-) -> MeOut:
+async def _serialise(db: AsyncSession, user: User) -> MeOut:
+    """One shape for every answer about the account, so no route can forget to
+    say which dataset it is talking about."""
     out = MeOut.model_validate(user)
     goal = await _active_goal(db, user)
     if goal is not None:
@@ -52,6 +51,13 @@ async def read_me(
     # can refuse the substitution, and the banner has to follow the data.
     out.sandbox_active = user.sandbox_of_user_id is not None
     return out
+
+
+@router.get("", response_model=MeOut)
+async def read_me(
+    user: User = Depends(current_user), db: AsyncSession = Depends(get_session)
+) -> MeOut:
+    return await _serialise(db, user)
 
 
 @router.patch("", response_model=MeOut)
@@ -65,7 +71,7 @@ async def update_me(
             setattr(user, field, value)
     await db.commit()
     await db.refresh(user)
-    return MeOut.model_validate(user)
+    return await _serialise(db, user)
 
 
 @router.get("/tokens", response_model=list[TokenOut])
@@ -187,13 +193,6 @@ async def toggle_sandbox(
     user.sandbox_active = body.enabled
     await db.commit()
 
-    served = await current_user(user, db)
-    out = MeOut.model_validate(served)
-    goal = await _active_goal(db, served)
-    if goal is not None:
-        out.active_goal = goal
-    out.sandbox_available = True
-    out.sandbox_active = served.sandbox_of_user_id is not None
-    return out
+    return await _serialise(db, await current_user(user, db))
 
 

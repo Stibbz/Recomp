@@ -12,6 +12,7 @@ from dataclasses import asdict
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -26,10 +27,64 @@ from ..schemas import (
     GoalOut,
     GoalPatch,
     SegmentOut,
+    check_goal_span,
 )
 from ..services.goalline import build_anchors, segments
 
 router = APIRouter(tags=["goals"])
+
+#: The columns a PATCH may clear with an explicit null. Every other column is
+#: NOT NULL, where a null can only mean "leave it alone".
+CLEARABLE = frozenset({"name", "notes", "start_bodyfat_pct", "target_bodyfat_pct"})
+
+
+async def _active(db: AsyncSession, user: User) -> Goal | None:
+    return await db.scalar(
+        select(Goal)
+        .where(Goal.user_id == user.id, Goal.is_active.is_(True))
+        .options(selectinload(Goal.checkpoints))
+    )
+
+
+def _is_repeat(goal: Goal | None, body: GoalIn) -> bool:
+    """Whether `body` is the goal that is already running, sent a second time."""
+    if goal is None:
+        return False
+    fields = body.model_dump(exclude={"checkpoints"})
+    if any(getattr(goal, name) != value for name, value in fields.items()):
+        return False
+    return _ladder(goal.checkpoints) == _ladder(body.checkpoints or [])
+
+
+def _ladder(rows) -> list[tuple]:
+    return sorted(
+        (
+            r.week_number,
+            r.is_major,
+            r.target_weight_kg,
+            r.target_bodyfat_pct,
+            r.visual_goal_text,
+        )
+        for r in rows
+    )
+
+
+async def _replace_ladder(
+    db: AsyncSession, user: User, goal: Goal, wanted: list[CheckpointIn]
+) -> None:
+    """Make the goal's checkpoints exactly `wanted`, reusing rows by week."""
+    existing = {c.week_number: c for c in goal.checkpoints}
+    weeks = {item.week_number for item in wanted}
+    for week, row in existing.items():
+        if week not in weeks:
+            await db.delete(row)
+    for item in wanted:
+        row = existing.get(item.week_number)
+        if row is None:
+            db.add(Checkpoint(user_id=user.id, goal_id=goal.id, **item.model_dump()))
+        else:
+            for field, value in item.model_dump().items():
+                setattr(row, field, value)
 
 
 def _serialise(goal: Goal) -> GoalOut:
@@ -98,10 +153,14 @@ async def create_goal(
 ) -> GoalOut:
     """Deactivates the previous goal rather than deleting it: the old line and
     its checkpoints are history worth keeping, and `ux_goals_one_active` would
-    reject a second active row anyway."""
-    previous = await db.scalar(
-        select(Goal).where(Goal.user_id == user.id, Goal.is_active.is_(True))
-    )
+    reject a second active row anyway.
+
+    Sending the same goal twice answers with the first one. A double tap, or a
+    retry after the reply got lost, must not leave a duplicate in the history.
+    """
+    previous = await _active(db, user)
+    if _is_repeat(previous, body):
+        return _serialise(await _load_goal(db, user, previous.id))
     if previous is not None:
         previous.is_active = False
         previous.ended_at = utcnow()
@@ -109,8 +168,20 @@ async def create_goal(
         # rows at once.
         await db.flush()
 
-    goal = Goal(user_id=user.id, **body.model_dump())
+    goal = Goal(user_id=user.id, **body.model_dump(exclude={"checkpoints"}))
     db.add(goal)
+    try:
+        await db.flush()
+    except IntegrityError:
+        # Two at the same moment: the partial unique index let one through.
+        await db.rollback()
+        await db.refresh(user)
+        winner = await _active(db, user)
+        if _is_repeat(winner, body):
+            return _serialise(await _load_goal(db, user, winner.id))
+        raise HTTPException(status_code=409, detail="another goal was just started")
+    for item in body.checkpoints or []:
+        db.add(Checkpoint(user_id=user.id, goal_id=goal.id, **item.model_dump()))
     await db.commit()
     return _serialise(await _load_goal(db, user, goal.id))
 
@@ -123,7 +194,16 @@ async def update_goal(
     db: AsyncSession = Depends(get_session),
 ) -> GoalOut:
     goal = await _load_goal(db, user, goal_id)
-    fields = patch.model_dump(exclude_unset=True)
+    fields = patch.model_dump(exclude_unset=True, exclude={"checkpoints"})
+
+    # Checked before anything is touched, on the dates as they would end up.
+    start = fields.get("start_date") or goal.start_date
+    target = fields.get("target_date") or goal.target_date
+    if (start, target) != (goal.start_date, goal.target_date):
+        try:
+            check_goal_span(start, target)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     reactivating = fields.get("is_active") is True and not goal.is_active
     if reactivating:
@@ -137,15 +217,15 @@ async def update_goal(
             other.ended_at = utcnow()
             await db.flush()
         goal.ended_at = None
+    elif fields.get("is_active") is False and goal.is_active:
+        goal.ended_at = utcnow()
 
     for field, value in fields.items():
-        if value is not None:
+        if value is not None or field in CLEARABLE:
             setattr(goal, field, value)
 
-    if goal.target_date <= goal.start_date:
-        raise HTTPException(
-            status_code=422, detail="target_date must be after start_date"
-        )
+    if patch.checkpoints is not None:
+        await _replace_ladder(db, user, goal, patch.checkpoints)
 
     await db.commit()
     return _serialise(await _load_goal(db, user, goal.id))

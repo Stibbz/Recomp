@@ -8,13 +8,14 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from datetime import date as Date
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from .. import clock
 from ..db import get_session
 from ..deps import current_user
 from ..models import DailyLog, Goal, ProgressEntry, User
@@ -67,13 +68,6 @@ async def _records(db: AsyncSession, user: User) -> list[DailyRecord]:
     ]
 
 
-def _today() -> Date:
-    """Matches the ingest endpoint's clock. The container runs UTC, so between
-    midnight and 02:00 local this is still yesterday -- harmless here, because
-    every metric that keys on today already tolerates today being unlogged."""
-    return datetime.now(timezone.utc).date()
-
-
 async def _active_goal(db: AsyncSession, user: User) -> Goal | None:
     return await db.scalar(
         select(Goal)
@@ -99,13 +93,18 @@ async def read_tdee(
     goal = await _active_goal(db, user)
     kcal_per_kg = goal.kcal_per_kg if goal else DEFAULT_KCAL_PER_KG
     rolling_weeks = goal.tdee_rolling_weeks if goal else DEFAULT_ROLLING_WEEKS
-    today = _today()
+    today = clock.today()
 
     records = await _records(db, user)
     # The seed follows current weight, so it stays a sensible anchor as the
     # journey progresses rather than pinning to where it started.
     latest_weight = next(
-        (r.weight_kg for r in reversed(records) if r.weight_kg is not None), None
+        (
+            r.weight_kg
+            for r in reversed(records)
+            if r.weight_kg is not None and not r.weight_excluded
+        ),
+        None,
     )
     seed_weight = latest_weight or (goal.start_weight_kg if goal else None)
 
@@ -204,7 +203,7 @@ async def read_trend(
     if not logs and goal is None:
         return TrendOut(points=[])
 
-    today = _today()
+    today = clock.today()
     logged_days = [r.date for r in logs]
     start = min(logged_days) if logged_days else today
     end = max([*logged_days, today])
@@ -249,7 +248,7 @@ async def read_summary(
     Everything here reads the trend, never a single day's scale reading, and
     nothing here reads bodyfat.
     """
-    today = _today()
+    today = clock.today()
     rows = await db.scalars(
         select(DailyLog).where(DailyLog.user_id == user.id).order_by(DailyLog.date)
     )

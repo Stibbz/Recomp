@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
+from ..clock import EARLIEST_DATE
 from .healthexport import (
     CALORIES_MAX,
     CALORIES_MIN,
+    FUTURE_LIMIT_DAYS,
     WEIGHT_MAX_KG,
     WEIGHT_MIN_KG,
     DayValues,
@@ -70,13 +72,18 @@ def _number(text: str) -> float | None:
     return float(text)
 
 
-def parse_pasted_rows(text: str) -> ImportResult:
-    """`date, weight, calories` per line. Blank cells leave that field alone."""
+def parse_pasted_rows(text: str, *, today: date | None = None) -> ImportResult:
+    """`date, weight, calories` per line. Blank cells leave that field alone.
+
+    A date before EARLIEST_DATE or after `today` is a mistyped year. It is
+    reported and skipped: the trend is drawn from the first logged day, so one
+    such row stretches every chart over centuries.
+    """
     days: list[DayValues] = []
     errors: list[str] = []
     seen: set[date] = set()
 
-    for number, line in enumerate(text.splitlines(), start=1):
+    for number, line in enumerate(text.lstrip("\ufeff").splitlines(), start=1):
         raw = line.strip()
         if not raw:
             continue
@@ -95,6 +102,11 @@ def parse_pasted_rows(text: str) -> ImportResult:
             calories = _number(cells[2]) if len(cells) > 2 else None
         except ValueError as exc:
             errors.append(f"line {number}: {exc}")
+            continue
+
+        too_late = today is not None and day > today + timedelta(days=FUTURE_LIMIT_DAYS)
+        if day < EARLIEST_DATE or too_late:
+            errors.append(f"line {number}: {day.isoformat()} is not a plausible date")
             continue
 
         if weight is not None and not WEIGHT_MIN_KG <= weight <= WEIGHT_MAX_KG:

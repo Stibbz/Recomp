@@ -157,7 +157,7 @@ def test_the_date_range_filter(client):
 
     rows = client.get(
         "/api/daily",
-        params={"from_": "2026-09-15", "to": "2026-09-16"},
+        params={"from": "2026-09-15", "to": "2026-09-16"},
         headers=as_user(),
     ).json()
     assert [r["date"] for r in rows] == ["2026-09-15", "2026-09-16"]
