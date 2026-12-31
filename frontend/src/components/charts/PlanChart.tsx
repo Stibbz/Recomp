@@ -88,7 +88,7 @@ export function PlanChart({
               strokeWidth="1"
             />
             <text
-              x={PAD.left - 6}
+              x={PAD.left - 10}
               y={y(t) + 3.5}
               textAnchor="end"
             >
